@@ -1898,7 +1898,7 @@ function disposeScene(sc) {
 //  The opening itself
 // ============================================================================
 export function createOpening({ renderer, mergeGeometries, hud = null, warm = null, skip = false, onDone = null }) {
-  if (skip) return { get active() { return false; }, update() {} };
+  if (skip) return { get active() { return false; }, update() {}, start() {} };
 
   let started = false;
   let active = true;
@@ -2396,5 +2396,10 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
     if (!ending) fadeEl.style.opacity = fade.toFixed(3);
   }
 
-  return { get active() { return active; }, update };
+    return {
+    get active() { return active; },
+    update,
+    start() { if (!started) begin(); },   // lets the home screen start the opening
+  };
+
 }

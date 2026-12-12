@@ -7,6 +7,7 @@ import { createJourney } from './journey.js';
 import { createOutside } from './outside.js';
 import { createEnding } from './ending.js';
 import { createEnding3 } from './ending3.js';
+import { skinHud } from './hud.js';
 
 import { createEnding2 } from './ending2.js';
 
@@ -3739,7 +3740,9 @@ const PUSH_ACCEL = 3.2;  // how hard a "slide" curve throws you sideways
 let vx = 0;              // your sideways speed (momentum)
 let lurch = 0;
 let fallSide = 1;        // which way you are thrown (+1 = right)
-
+const FALL_TIME = 2.2;   // old "fall down" code still reads these (nothing starts a fall now)
+let fallTimer = 0;
+let fallAmount = 0;
 const holdHint = document.createElement('div');
 holdHint.style.cssText =
   'position:fixed;top:60px;left:0;right:0;text-align:center;color:rgba(255,120,120,.9);' +
@@ -3913,6 +3916,7 @@ function updateBalance(dt, gripping) {
 // ---------- Input ----------
 
 // phones: the joystick replaces the direction buttons, and the keyboard hint is not needed
+{ const h = document.getElementById('hint'); if (h) h.style.display = 'none'; }
 if (isMobile) {
   const hintEl = document.getElementById('hint');
   if (hintEl) hintEl.style.display = 'none';
@@ -4570,6 +4574,11 @@ const opening = createOpening({
   skip: new URLSearchParams(location.search).has('skip'), // add ?skip to the URL to jump straight into the game
 });
 
+// home screen: the Play button starts the opening (not shown when ?skip is in the URL)
+if (!new URLSearchParams(location.search).has('skip')) {
+  import('./home.js').then(({ createHome }) => createHome({ onPlay: () => opening.start() }));
+}
+
 const ending = createEnding({
   scene,
   camera,
@@ -4593,6 +4602,24 @@ const ending3 = createEnding3({
   darkness,
   outside,
   hideEls: [hud, toastEl, itemPrompt, holdPrompt, holdHint, callEl, batteryEl, invEl, joyEl, document.getElementById('controls')],
+});
+
+skinHud({
+  isMobile,
+  hud,
+  toast: toastEl,
+  battery: batteryEl,
+  hands: invEl,
+  joy: joyEl,
+  itemPrompt,
+  holdPrompt,
+  callEl,
+  annEl,
+  warnEl,
+  holdHint,
+  candleBtn,
+  nextBtn,
+  jumpBtn,
 });
 
 // start last, so everything above (including the sound variables) already exists

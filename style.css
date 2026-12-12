@@ -69,3 +69,8 @@ html, body {
     border-radius: 50%;
   }
 }
+
+/* PC: no on-screen buttons (keyboard and mouse are used). Phones keep the torch button. */
+@media (pointer: fine) {
+  #controls { display: none; }
+}
