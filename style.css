@@ -1,0 +1,71 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  font-family: system-ui, sans-serif;
+}
+
+#game {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none; /* lets touch-drag look around instead of scrolling */
+  cursor: grab;
+}
+
+#hint {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  margin: 0;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+#controls {
+  position: fixed;
+  left: 16px;
+  bottom: 48px;
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  grid-template-rows: repeat(2, 56px);
+  gap: 8px;
+}
+
+#controls button {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  font-size: 13px;
+  touch-action: none;
+  user-select: none;
+}
+
+
+#controls [data-dir="forward"] { grid-column: 2; grid-row: 1; }
+#controls [data-dir="left"]    { grid-column: 1; grid-row: 2; }
+#controls [data-dir="back"]    { grid-column: 2; grid-row: 2; }
+#controls [data-dir="right"]   { grid-column: 3; grid-row: 2; }
+#controls [data-action="torch"] { grid-column: 3; grid-row: 1; }
+#controls button { -webkit-tap-highlight-color: transparent; }
+#controls button.on { background: rgba(255, 230, 160, 0.25); color: #fff; }
+
+/* phones: the joystick goes bottom-left, the torch button bottom-right */
+@media (pointer: coarse) {
+  #controls {
+    left: auto;
+    right: 20px;
+    bottom: 28px;
+    display: block;
+  }
+  #controls [data-action="torch"] {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+  }
+}

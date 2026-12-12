@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Escape from Darkness</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:,">
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+    <div id="controls">
+  <button data-action="torch">Torch</button>
+  <button data-dir="forward">Straight</button>
+  <button data-dir="left">Left</button>
+  <button data-dir="back">Back</button>
+  <button data-dir="right">Right</button>
+</div>
+<p id="hint">Drag to look around. WASD to walk. F for torch.</p>
+  <script type="module" src="js/main.js"></script>
+
+</body>
+</html>
