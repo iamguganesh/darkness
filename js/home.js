@@ -275,6 +275,51 @@ function startBackground(canvas) {
   return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); };
 }
 
+
+// ---------- fullscreen (works on Android Chrome and desktop; iPhone does not allow it) ----------
+const fsEl = () => document.documentElement;
+const canFullscreen = () => !!(fsEl().requestFullscreen || fsEl().webkitRequestFullscreen);
+const inFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+
+// must be called from inside a tap / click. Lands in fullscreen first, THEN locks landscape
+// (the lock is refused when the page is not fullscreen yet, which was the old bug)
+function enterFullscreen() {
+  const req = fsEl().requestFullscreen || fsEl().webkitRequestFullscreen;
+  if (!req || inFullscreen()) return Promise.resolve(inFullscreen());
+  let p;
+  try { p = req.call(fsEl(), { navigationUI: 'hide' }); } catch (e) { return Promise.resolve(false); }
+  return Promise.resolve(p)
+    .then(() => {
+      try {
+        const o = screen.orientation;
+        if (o && o.lock) return o.lock('landscape').catch(() => {});
+      } catch (e) { /* not supported */ }
+      return null;
+    })
+    .then(() => true, () => false);
+}
+
+// if fullscreen did not start (or the player swipes out of it), a small button brings it back
+let pillMounted = false;
+function mountFullscreenPill() {
+  if (pillMounted || !canFullscreen() || !matchMedia('(pointer: coarse)').matches) return;
+  pillMounted = true;
+  const b = document.createElement('button');
+  b.textContent = 'Tap for fullscreen';
+  b.style.cssText =
+    'position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:3000;padding:8px 22px;border:0;' +
+    "color:#fff;font:700 12px 'Cinzel',Georgia,serif;letter-spacing:.2em;text-transform:uppercase;" +
+    'clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%);' +
+    'background:linear-gradient(180deg,#a3101a,#4e050a);box-shadow:inset 0 0 0 1px rgba(255,130,130,.5);' +
+    'touch-action:manipulation;-webkit-tap-highlight-color:transparent;display:none';
+  const sync = () => { b.style.display = inFullscreen() ? 'none' : 'block'; };
+  b.addEventListener('click', () => { enterFullscreen().then(sync); });
+  document.addEventListener('fullscreenchange', sync);
+  document.addEventListener('webkitfullscreenchange', sync);
+  document.body.appendChild(b);
+  setTimeout(sync, 600);   // give the fullscreen request a moment before judging it
+}
+
 // ============================================================================
 export function createHome({ onPlay = null } = {}) {
   const style = document.createElement('style');
@@ -340,20 +385,7 @@ export function createHome({ onPlay = null } = {}) {
   const stopBg = startBackground(canvas);
   let gone = false;
 
-  const goFullscreen = () => {
-    try {
-      const el = document.documentElement;
-      const req = el.requestFullscreen || el.webkitRequestFullscreen;
-      if (req && !document.fullscreenElement) {
-        const p = req.call(el);
-        if (p && p.catch) p.catch(() => {});
-      }
-    } catch (e) { /* not allowed here */ }
-    try {
-      const o = screen.orientation;
-      if (o && o.lock) o.lock('landscape').catch(() => {});
-    } catch (e) { /* not supported */ }
-  };
+  const goFullscreen = () => enterFullscreen();
 
   function remove() {
     if (gone) return;
@@ -365,6 +397,7 @@ export function createHome({ onPlay = null } = {}) {
   playBtn.addEventListener('click', () => {
     if (gone) return;
     goFullscreen();            // runs inside the tap, so the browser allows it
+    mountFullscreenPill();     // a backup button, in case fullscreen was refused
     if (onPlay) onPlay();      // starts the opening (also inside the tap, so audio can start)
     remove();
   });
