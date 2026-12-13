@@ -135,6 +135,92 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){
   .hm-main::after,.hm-play{animation:none}
 }
+
+/* ---------- cinematic reveal ---------- */
+.hm-canvas{animation:hmBgIn 2.4s ease both}
+@keyframes hmBgIn{from{opacity:0}to{opacity:1}}
+
+/* light rays passing across the screen, plus drifting smoke */
+.hm-ray{position:absolute;top:-20%;left:0;height:140%;width:12vw;pointer-events:none;opacity:0;
+  mix-blend-mode:screen;background:linear-gradient(90deg,transparent,rgba(255,60,50,.28),transparent);
+  transform:translateX(-30vw) rotate(24deg);animation:hmRayPass 7s ease-in-out infinite}
+@keyframes hmRayPass{
+  0%{opacity:0;transform:translateX(-30vw) rotate(24deg)}15%{opacity:1}
+  85%{opacity:1}100%{opacity:0;transform:translateX(130vw) rotate(24deg)}}
+
+.hm-smoke{position:absolute;inset:-10%;pointer-events:none;opacity:0;
+  background:radial-gradient(ellipse at 30% 60%,rgba(120,10,16,.25),transparent 55%),
+  radial-gradient(ellipse at 70% 40%,rgba(90,6,12,.22),transparent 55%);
+  animation:hmSmokeIn 2s ease 1s both,hmDrift 18s ease-in-out infinite alternate}
+@keyframes hmSmokeIn{to{opacity:1}}
+@keyframes hmDrift{from{transform:translateX(-3%) scale(1)}to{transform:translateX(3%) scale(1.08)}}
+
+/* teaser line before the title */
+.hm-teaser{position:absolute;left:0;right:0;top:44%;text-align:center;pointer-events:none;opacity:0;
+  font-size:clamp(10px,2.6vh,18px);letter-spacing:.5em;text-transform:uppercase;color:#d9cfc4;
+  text-shadow:0 0 12px rgba(200,10,20,.7);animation:hmTeaser 1.3s ease .1s both}
+@keyframes hmTeaser{0%{opacity:0;letter-spacing:.8em}35%{opacity:1}75%{opacity:1}100%{opacity:0;letter-spacing:.5em}}
+
+/* light streaks shooting out from the center */
+.hm-streak{position:absolute;left:50%;top:44%;height:2px;width:0;transform:translate(-50%,-50%);
+  pointer-events:none;opacity:0;
+  background:linear-gradient(90deg,transparent,#ff5a52 30%,#fff 50%,#ff5a52 70%,transparent);
+  box-shadow:0 0 18px 4px rgba(255,40,40,.7);animation:hmStreak 1.6s ease-out .3s both}
+@keyframes hmStreak{0%{width:0;opacity:0}20%{opacity:1}60%{width:90vw;opacity:.9}100%{width:100vw;opacity:0}}
+
+/* white-hot flash on impact */
+.hm-flash{position:absolute;inset:0;pointer-events:none;opacity:0;
+  background:radial-gradient(ellipse at 50% 45%,rgba(255,230,220,.9),rgba(255,40,40,.35) 40%,transparent 70%);
+  animation:hmFlash .7s ease-out 1.7s both}
+@keyframes hmFlash{0%{opacity:0}12%{opacity:.85}100%{opacity:0}}
+
+/* the camera pushes in, then the screen shakes when DARKNESS lands */
+.hm-titlewrap{animation:hmPush 3.3s cubic-bezier(.2,.7,.2,1) both}
+@keyframes hmPush{from{transform:scale(1.15)}to{transform:scale(1)}}
+.hm-stage{animation:hmShake .6s linear 1.72s}
+@keyframes hmShake{
+  0%{transform:translate(0,0)}10%{transform:translate(-7px,4px)}25%{transform:translate(6px,-5px)}
+  40%{transform:translate(-5px,3px)}55%{transform:translate(4px,-3px)}70%{transform:translate(-2px,2px)}
+  100%{transform:translate(0,0)}}
+
+/* each letter slams in from the camera, out of focus, then snaps sharp */
+.hm-lt{display:inline-block;opacity:0;transform-origin:50% 60%;
+  animation:hmSlam .95s cubic-bezier(.15,.85,.25,1) var(--d,0s) both}
+@keyframes hmSlam{
+  0%{opacity:0;transform:scale(3.4) translateY(-.06em);filter:blur(18px) brightness(3)}
+  50%{opacity:1;transform:scale(.96);filter:blur(0) brightness(2.4)}
+  72%{transform:scale(1.03);filter:blur(0) brightness(1.4)}
+  100%{opacity:1;transform:scale(1);filter:blur(0) brightness(1)}}
+
+.hm-mid{animation:hmFromIn 1.1s ease 1.35s both}
+@keyframes hmFromIn{from{opacity:0;filter:blur(8px)}to{opacity:1;filter:blur(0)}}
+
+/* the sword draws out from the middle */
+.hm-swordwrap{display:flex;transform-origin:50% 50%;animation:hmDraw 1s cubic-bezier(.2,.8,.2,1) 2.8s both}
+@keyframes hmDraw{from{transform:scaleX(0);opacity:0;filter:brightness(4)}to{transform:scaleX(1);opacity:1;filter:brightness(1)}}
+
+/* one big beam of light passing across the finished title */
+.hm-beam{position:absolute;top:-12%;bottom:-12%;left:0;width:30%;pointer-events:none;opacity:0;
+  mix-blend-mode:screen;transform:translateX(-120%) skewX(-18deg);
+  background:linear-gradient(100deg,transparent 0%,rgba(255,200,190,.15) 30%,rgba(255,240,232,.85) 50%,rgba(255,200,190,.15) 70%,transparent 100%);
+  animation:hmBeam 1.3s ease-in-out 2.9s forwards}
+@keyframes hmBeam{0%{opacity:0;transform:translateX(-120%) skewX(-18deg)}15%{opacity:1}
+  85%{opacity:1}100%{opacity:0;transform:translateX(420%) skewX(-18deg)}}
+
+/* blood and menu wait for the reveal */
+.hm-blood{opacity:0;transition:opacity 1.4s ease}
+.hm-blood.hm-bloodin{opacity:1}
+.hm-tag,.hm-ends,.hm-menu,.hm-foot{opacity:0;transition:opacity 1.2s ease}
+.hm-menu{pointer-events:none}
+.hm-ready .hm-tag,.hm-ready .hm-ends,.hm-ready .hm-menu,.hm-ready .hm-foot{opacity:1}
+.hm-ready .hm-menu{pointer-events:auto}
+
+@media (prefers-reduced-motion:reduce){
+  .hm-main::after,.hm-play,.hm-lt,.hm-mid,.hm-beam,.hm-streak,.hm-flash,.hm-stage,
+  .hm-titlewrap,.hm-swordwrap,.hm-canvas,.hm-ray,.hm-smoke,.hm-teaser{animation:none!important}
+  .hm-lt{opacity:1}
+  .hm-beam,.hm-streak,.hm-flash,.hm-ray,.hm-teaser{display:none}
+}
 `;
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -189,17 +275,21 @@ function swordSVG() {
 }
 
 // a word where every letter is its own span (the blood canvas measures each letter)
-function buildWord(text, cls) {
+function buildWord(text, cls, baseDelay = 0, step = 0.08) {
   const wrap = document.createElement('div');
   wrap.className = cls;
   wrap.setAttribute('aria-label', text);
-  [...text].forEach((ch) => {
+  [...text].forEach((ch, i) => {
+    const o = document.createElement('span');          // wrapper that does the slam
+    o.className = 'hm-lt';
+    o.style.setProperty('--d', (baseDelay + i * step).toFixed(2) + 's');
     const s = document.createElement('span');
     s.className = 'hm-red';
     s.textContent = ch;
-    wrap.appendChild(s);
+    o.appendChild(s);
+    wrap.appendChild(o);
   });
-  const mark = document.createElement('span');   // sits exactly on the text baseline
+  const mark = document.createElement('span');
   mark.className = 'hm-bl';
   wrap.appendChild(mark);
   return wrap;
@@ -680,20 +770,22 @@ export function createHome({ onPlay = null } = {}) {
   titleWrap.className = 'hm-titlewrap';
   const title = document.createElement('div');
   title.className = 'hm-title';
-  const top = buildWord(TITLE_TOP, 'hm-top');
+  const top = buildWord(TITLE_TOP, 'hm-top', 0.9, 0.07);
   const mid = document.createElement('div');
   mid.className = 'hm-mid';
   mid.textContent = TITLE_MID;
-  const main = buildWord(TITLE_MAIN, 'hm-main');
+  const main = buildWord(TITLE_MAIN, 'hm-main', 1.7, 0.08);
   title.append(top, mid, main);
 
   const sword = document.createElement('div');
+  sword.className = 'hm-swordwrap';
   sword.innerHTML = swordSVG();
-  sword.style.display = 'flex';
 
   const bloodCanvas = document.createElement('canvas');
   bloodCanvas.className = 'hm-blood';
-  titleWrap.append(title, sword, bloodCanvas);
+  const beam = document.createElement('div');
+  beam.className = 'hm-beam';
+  titleWrap.append(title, sword, bloodCanvas, beam);
 
   // ----- tagline -----
   const tag = document.createElement('div');
@@ -750,25 +842,54 @@ export function createHome({ onPlay = null } = {}) {
   rot.className = 'hm-rot';
   rot.innerHTML = '<i></i><div>Rotate your phone<br>to play</div>';
 
-  root.append(canvas, vig, stage, foot, rot);
+  const smoke = document.createElement('div'); smoke.className = 'hm-smoke';
+const rayEls = [1.8, 3.6, 5.4].map((delay, i) => {
+  const r = document.createElement('div');
+  r.className = 'hm-ray';
+  r.style.animationDelay = delay + 's';
+  r.style.width = (9 + i * 3) + 'vw';
+  if (getGfx() === 'low') r.style.display = 'none';
+  return r;
+});
+const teaser = document.createElement('div');
+teaser.className = 'hm-teaser';
+teaser.textContent = 'The darkness is waiting';
+
+const streak1 = document.createElement('div'); streak1.className = 'hm-streak';
+const streak2 = document.createElement('div'); streak2.className = 'hm-streak';
+streak2.style.animationDelay = '1.7s';
+streak2.style.top = '58%';
+const flash = document.createElement('div'); flash.className = 'hm-flash';
+
+root.append(canvas, smoke, ...rayEls, vig, stage, teaser, streak1, streak2, flash, foot, rot);
+
   document.body.appendChild(root);
 
   const stopBg = startBackground(canvas);
-  const stopBlood = startBlood(
+  const reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const REVEAL_MS = reduceMotion ? 0 : 3400;
+  let stopBlood = () => {};
+  const revealTimer = setTimeout(() => {
+  root.classList.add('hm-ready');
+  bloodCanvas.classList.add('hm-bloodin');
+  stopBlood = startBlood(
     titleWrap, bloodCanvas,
     [{ el: top, bleed: DRIP_TOP, k: 1.3 }, { el: main, bleed: DRIP_MAIN, k: 1 }],
     sword
   );
-  let gone = false;
+}, REVEAL_MS);
+let gone = false;
 
-  const goFullscreen = () => enterFullscreen();
+const goFullscreen = () => enterFullscreen();
 
-  function remove() {
-    if (gone) return;
-    gone = true;
-    root.classList.add('hm-out');
-    setTimeout(() => { stopBg(); stopBlood(); root.remove(); style.remove(); }, 1000);
-  }
+function remove() {
+  if (gone) return;
+  gone = true;
+  clearTimeout(revealTimer);
+  root.classList.add('hm-out');
+  setTimeout(() => { stopBg(); stopBlood(); root.remove(); style.remove(); }, 1000);
+}
+
 
   playBtn.addEventListener('click', () => {
     if (gone) return;
