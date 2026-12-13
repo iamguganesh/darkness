@@ -10,7 +10,7 @@
 const TITLE_TOP = 'ESCAPE';
 const TITLE_MID = 'from';
 const TITLE_MAIN = 'DARKNESS';
-const TAGLINE = 'Last train to the next station';
+const TAGLINE = 'THE DARKNESS ENVIRONMENT';
 const DRIP_LETTERS = ['K', 'E', 'S'];   // every one of these letters in the main word bleeds
 const EMBER_COUNT = 70;
 
