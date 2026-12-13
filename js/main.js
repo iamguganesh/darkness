@@ -8,13 +8,35 @@ import { createOutside } from './outside.js';
 import { createEnding } from './ending.js';
 import { createEnding3 } from './ending3.js';
 import { skinHud } from './hud.js';
-import { createGuide } from './guide.js';
 import { createKills } from './kills.js';
-
 import { createEnding2 } from './ending2.js';
+import { createGuide } from './guide.js';
 
 // ---------- Device ----------
 const isMobile = matchMedia('(pointer: coarse)').matches;
+
+// ---------- Graphics quality: low / medium / high ----------
+const QUALITY_PRESETS = {
+  //          max resolution, antialias, torch glow, lights on neighbour cars, max glass shards, how far cars are drawn
+  low:    { ratio: 0.75, aa: false, spill: 0,   neighborLights: false, maxShards: 80,  visDist: 22,   fps30: true  },
+  medium: { ratio: 1.25, aa: false, spill: 0.6, neighborLights: false, maxShards: 150, visDist: 28,   fps30: false },
+  high:   { ratio: 2,    aa: true,  spill: 1,   neighborLights: true,  maxShards: 300, visDist: 31.5, fps30: false },
+};
+
+function detectQuality() {
+  try {
+    const url = new URLSearchParams(location.search).get('gfx');      // ?gfx=low for testing
+    if (QUALITY_PRESETS[url]) return url;
+    const saved = localStorage.getItem('gfx');
+    if (QUALITY_PRESETS[saved]) return saved;
+  } catch (e) { /* storage blocked: use the automatic choice */ }
+  if (!isMobile) return 'high';
+  const weak = (navigator.deviceMemory || 4) <= 3 || (navigator.hardwareConcurrency || 4) <= 4;
+  return weak ? 'low' : 'medium';                                     // phones never start on high
+}
+const gfx = detectQuality();
+const Q = QUALITY_PRESETS[gfx];
+let lagMode = false;   // set by adaptQuality when even the lowest resolution is too slow
 
 // ---------- Train size (meters) ----------
 const COMP_LENGTH = 25;
@@ -38,10 +60,11 @@ let trackDt = 0; // how much of it passed this frame
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: Q.aa,
   powerPreference: 'high-performance',
 });
-const MAX_PIXEL_RATIO = Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2);
+const MAX_PIXEL_RATIO = Math.min(window.devicePixelRatio, Q.ratio);
+const MIN_PIXEL_RATIO = Math.min(MAX_PIXEL_RATIO, gfx === 'low' ? 0.6 : 0.75);
 let pixelRatio = MAX_PIXEL_RATIO;
 
 const scene = new THREE.Scene();
@@ -431,7 +454,7 @@ function slidePanels(list, end, amount) {
 // ---------- The rest of the train ----------
 const CARS_EACH_SIDE = 2;
 const MAX_BEND = 0.12;
-const VIS_DIST2 = 31.5 * 31.5; // beyond this, fog hides the car anyway
+const VIS_DIST2 = Q.visDist * Q.visDist;
 const cars = { '-1': [], '1': [] }; // -1 = ahead of you, 1 = behind you
 const TRAIN_CARS = 8;
 const START_CAR = 4;     // you start in the 5th car (0 = front of the train)
@@ -1010,7 +1033,7 @@ function pressAt(cx, cy) {
 
 // one light per neighbour car, on PC only (lights are expensive on phones)
 const neighborLights = {};
-if (!isMobile) {
+if (Q.neighborLights) {
   SIDES.forEach((s) => {
     const l = new THREE.PointLight(0x9fb4c8, 8, 14);
     scene.add(l);
@@ -1358,6 +1381,7 @@ function updateHud() {
   hud.textContent = `Compartment ${carIndex + 1} / ${TRAIN_CARS}`;
 }
 updateHud();
+const guide = createGuide({ isMobile, mirror: hud });   // it hides itself whenever the HUD is hidden (opening, endings)
 
 // ---------- Phones: landscape only ----------
 const rotateEl = document.createElement('div');
@@ -1523,8 +1547,9 @@ function updateFlicker(t, dt) {
 
   const level = (flick + (1 - flick) * carMix) * (1 - blackout); // lights on: steady, no flicker. Blackout: dark
   ceilingMat.color.setRGB((0.62 + 0.38 * carMix) * level, (0.75 + 0.25 * carMix) * level, level);
-  ambient.intensity = AMBIENT_BASE * (0.4 + 0.6 * level) * (1 - 0.9 * blackout);
-  glow.intensity = GLOW_BASE * (0.4 + 0.6 * level) * (1 - 0.9 * blackout);
+  const mobileBoost = isMobile ? 1.25 : 1;
+  ambient.intensity = AMBIENT_BASE * mobileBoost * (0.4 + 0.6 * level) * (1 - 0.9 * blackout);
+  glow.intensity = GLOW_BASE * mobileBoost * (0.4 + 0.6 * level) * (1 - 0.9 * blackout);
 }
 
 // ---------- Torch ----------
@@ -1538,7 +1563,7 @@ if (torchBtn) torchBtn.style.display = 'none'; // appears when you pick up the t
 
 
 // ---------- Torch battery: 87%, 1% = 4 seconds ----------
-const BATTERY_START = 87;
+const BATTERY_START = 83;
 const SECONDS_PER_PERCENT = 4;
 const FLICKER_SECONDS = 10; // the torch flickers in the last 10 seconds
 let batterySeconds = BATTERY_START * SECONDS_PER_PERCENT; // 348 seconds
@@ -1592,7 +1617,7 @@ function updateTorch(dt, t) {
 
   const beam = torchLevel * flickerValue * (1 + Math.sin(t * 23) * 0.015);
   torch.intensity = TORCH_INTENSITY * beam;
-  torchSpill.intensity = isMobile ? 0 : SPILL_INTENSITY * beam;
+  torchSpill.intensity = lagMode ? 0 : SPILL_INTENSITY * Q.spill * beam;
   scene.fog.far = 18 + 22 * torchLevel + 30 * carMix; // you see farther with the torch, and when the lights are on
 
 
@@ -3685,7 +3710,7 @@ function shatter(pane) {
   const toX = playerX - c.x;
   const toZ = playerZ - c.z;
   const len = Math.hypot(toX, toZ) || 1;
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0, n = Math.round(34 * Q.maxShards / 300); i < n; i++) {
     const sp = 0.6 + Math.random() * 1.8;
     spawnShard(
       c.x + (Math.random() - 0.5) * s.x,
@@ -3720,7 +3745,7 @@ function updateShards(dt) {
       flying.splice(i, 1);
     }
   }
-  while (lying.length > 300) scene.remove(lying.shift().mesh);
+  while (lying.length > Q.maxShards) scene.remove(lying.shift().mesh);
 }
 
 // shows or hides glass and floor shards in your car and the cars around you
@@ -3899,6 +3924,7 @@ holdHint.textContent = 'Deep curve! Get to a pole or a handle and hold on';
 document.body.appendChild(holdHint);
 
 function showHoldHint() {
+  guide.tip('hold', { title: 'Hold on', text: 'Stand next to a pole or handle.', rows: isMobile ? [['Tap', 'Hold on']] : [['H', 'Hold on']] });
   holdHint.textContent = 'Deep curve! Get to a pole or a handle and hold on';
   holdHint.style.display = 'block';
   setTimeout(() => (holdHint.style.display = 'none'), 4000);
@@ -4237,19 +4263,27 @@ window.addEventListener('resize', resize);
 resize();
 
 // if the frame rate stays low, render at a lower resolution
+
 let fpsFrames = 0;
 let fpsTime = 0;
+let fpsWarm = 0;   // seconds since the game started drawing
 function adaptQuality(rawDt) {
-  if (rawDt > 0.25) return; // ignore pauses (tab switch)
+  if (rawDt > 0.25) return;                 // ignore pauses (tab switch, shader compile)
+  fpsWarm += rawDt;
+  if (fpsWarm < 6) return;                  // let the game settle first
   fpsFrames++;
   fpsTime += rawDt;
-  if (fpsTime < 2) return;
+  if (fpsTime < 3) return;
   const fps = fpsFrames / fpsTime;
   fpsFrames = 0;
   fpsTime = 0;
-  if (fps < 40 && pixelRatio > 0.75) {
-    pixelRatio = Math.max(0.75, pixelRatio - 0.25);
+  const target = Q.fps30 ? 24 : 28;
+  if (fps >= target) return;
+  if (pixelRatio > MIN_PIXEL_RATIO) {
+    pixelRatio = Math.max(MIN_PIXEL_RATIO, pixelRatio - 0.25);
     resize();
+  } else {
+    lagMode = true;                         // last resort: the torch glow goes off and the blur effects stop
   }
 }
 
@@ -4514,8 +4548,66 @@ function updateLaugh(dt) {
   laugh.timer = rand(45, 90) * (1 - 0.4 * rescueProgress());
 }
 
+const MIN_FRAME_MS = Q.fps30 ? 1000 / 30 : 0;
+let lastFrameAt = 0;
+
+function updateGuide(dt) {
+  const act = isMobile ? 'Tap' : 'E';
+
+  // the first minute: how to move
+  guide.tip('move', isMobile
+    ? { title: 'Moving', rows: [['Stick', 'Walk'], ['Drag', 'Look around']] }
+    : { title: 'Moving', rows: [['W A S D', 'Walk'], ['Drag / arrows', 'Look around']] });
+
+  // something you can pick up
+  const near = bestItem();
+  if (near) guide.tip('pickup', {
+    title: 'Items',
+    text: `${act} to pick it up. You have two hands, so carry two things at most.`,
+    rows: isMobile ? [['L / R', 'Tap a circle to drop']] : [['Q', 'Swap hands'], ['G', 'Drop']],
+  });
+
+  if (hasTorch) guide.tip('torch', {
+    title: 'Torch',
+    text: 'It runs on a battery. Save it for when you really need it.',
+    rows: isMobile ? [['Button', 'Torch on / off']] : [['F', 'Torch on / off']],
+  });
+
+  if (phoneItems.some((it) => holds(it.id))) guide.tip('phone', {
+    title: 'Phone',
+    text: 'Some phones do not work. Try a different one, and look for a signal sign on the wall.',
+  });
+
+  if (carIndex === 0 && playerZ < -11) guide.tip('cab', {
+    title: 'Controls',
+    text: 'Buttons and levers can be pressed. Their colours change every game.',
+  });
+
+  if (journey.state === 'saved') guide.tip('later', {
+    title: 'Stay alert',
+    text: 'If you hear a warning, turn around and look at it.',
+  });
+
+  // one short goal, never the story
+  let goal = null;
+  if (journey.state === 'running') {
+    if (!fa.everTorch) goal = { text: 'Find a light', dir: null };
+    else if (carIndex > 0 || playerZ > -11) goal = { text: 'Reach the driver\u2019s cab', dir: -1 };
+    else goal = { text: 'Stop the train', dir: null };
+  } else if (journey.state === 'saved') {
+    goal = { text: 'Stay alive', dir: null };
+  }
+  guide.setObjective(goal);
+
+  guide.update(dt, { yaw });
+}
+
 function animate() {
   requestAnimationFrame(animate);
+
+  const nowMs = performance.now();
+  if (MIN_FRAME_MS && nowMs - lastFrameAt < MIN_FRAME_MS - 2) return;
+  lastFrameAt = nowMs;
 
   const rawDt = clock.getDelta();
   if (isPortraitPhone()) return; // upright phone: the "turn sideways" screen is showing, game paused
@@ -4600,7 +4692,7 @@ function animate() {
     // stun look: blurred, dark edges, fades out over the last 0.5 s
   const stunP = stunTimer > 0 ? Math.min(1, stunTimer / 0.5) : 0;
   stunEl.style.opacity = String(stunP);
-  canvas.style.filter = stunP > 0.01 ? `blur(${(stunP * 6).toFixed(1)}px)` : '';
+  canvas.style.filter = stunP > 0.01 && !lagMode && gfx !== 'low' ? `blur(${(stunP * 6).toFixed(1)}px)` : '';
 
   // the prompt only appears next to a pole or handle
     if (fallTimer <= 0 && (gripActive || (canGrip() && lookingAtGrip()))) {
@@ -4633,6 +4725,7 @@ function animate() {
   updateWindowFigure(dt);
   updateFront(dt);
   updateHeart(dt);
+  updateGuide(dt);
   swingHandles(ownHandles, curveAmount, t);
 
   // walking, relative to where you look

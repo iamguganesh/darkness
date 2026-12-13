@@ -12,7 +12,8 @@ const TITLE_MID = 'from';
 const TITLE_MAIN = 'DARKNESS';
 const TAGLINE = 'THE DARKNESS ENVIRONMENT';
 const DRIP_LETTERS = ['K', 'E', 'S'];   // every one of these letters in the main word bleeds
-const EMBER_COUNT = 70;
+function getGfx() { try { return localStorage.getItem('gfx'); } catch (e) { return null; } }
+const EMBER_COUNT = getGfx() === 'low' ? 25 : 70;
 
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700&display=swap');
@@ -367,7 +368,22 @@ export function createHome({ onPlay = null } = {}) {
   const fsBtn = document.createElement('button');
   fsBtn.className = 'hm-btn';
   fsBtn.textContent = 'Fullscreen';
-  menu.append(playBtn, fsBtn);
+    const gfxBtn = document.createElement('button');
+  gfxBtn.className = 'hm-btn';
+  const GFX_ORDER = ['auto', 'low', 'medium', 'high'];
+  const gfxLabel = () => `Graphics: ${getGfx() || 'auto'}`;
+  gfxBtn.textContent = gfxLabel();
+  gfxBtn.addEventListener('click', () => {
+    const cur = getGfx() || 'auto';
+    const next = GFX_ORDER[(GFX_ORDER.indexOf(cur) + 1) % GFX_ORDER.length];
+    try {
+      if (next === 'auto') localStorage.removeItem('gfx');
+      else localStorage.setItem('gfx', next);
+    } catch (e) { /* storage blocked */ }
+    gfxBtn.textContent = gfxLabel();
+    setTimeout(() => location.reload(), 250);   // the renderer is built once, so it restarts with the new level
+  });
+  menu.append(playBtn, gfxBtn, fsBtn);
 
   stage.append(title, sword, tag, menu);
 
