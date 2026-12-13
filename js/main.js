@@ -8,6 +8,7 @@ import { createOutside } from './outside.js';
 import { createEnding } from './ending.js';
 import { createEnding3 } from './ending3.js';
 import { skinHud } from './hud.js';
+import { createGuide } from './guide.js';
 
 import { createEnding2 } from './ending2.js';
 
