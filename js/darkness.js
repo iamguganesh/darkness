@@ -296,15 +296,29 @@ function buildFigure(bladeTex, smokeTex) {
 
   // the face: no eyes, no mouth, only an empty void inside the hood
   // a flat black egg pushed into the front of the hood: the hood cuts its edges, so it reads as an opening
-  const rim = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), rimMat); // slightly lighter edge of the cloth
-  rim.scale.set(0.155, 0.225, 0.05);
-  rim.position.set(0, 1.93, 0.15);
-  rim.rotation.x = 0.1;
-  const face = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), voidMat);
-  face.scale.set(0.135, 0.205, 0.06);
-  face.position.set(0, 1.93, 0.152);
+    // the face: no edge at all. A soft black void that fades into the hood, like the reference sheet
+  const voidTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 192;
+    const g = c.getContext('2d');
+    g.translate(64, 96);
+    g.scale(1, 1.5);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 60);
+    gr.addColorStop(0, 'rgba(0,0,0,1)');
+    gr.addColorStop(0.55, 'rgba(0,0,0,1)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(-64, -128, 128, 256);
+    return new THREE.CanvasTexture(c);
+  })();
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.3, 0.46),
+    new THREE.MeshBasicMaterial({ map: voidTex, transparent: true, depthWrite: false })
+  );
+  face.position.set(0, 1.93, 0.165);
   face.rotation.x = 0.1;
-  body.add(rim, face);
+  body.add(face);
 
   // arms: no joints and no hands. One long smoke sleeve hangs from the shoulder and tapers into the sword.
   // The sword is part of the sleeve: the grip is inside the smoke, only the guard and the blade come out.

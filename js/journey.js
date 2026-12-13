@@ -42,7 +42,7 @@ export function createJourney({
   // ---------- the timer and speed on screen (top left) ----------
   const el = document.createElement('div');
   el.style.cssText =
-  'position:fixed;top:12px;left:50%;transform:translateX(-50%);text-align:center;' +
+  'position:fixed;top:38px;left:50%;transform:translateX(-50%);text-align:center;' +
   'font:14px system-ui,sans-serif;line-height:1.5;pointer-events:none;display:none;white-space:nowrap';
   const timerEl = document.createElement('div');
   const speedEl = document.createElement('div');

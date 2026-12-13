@@ -1351,7 +1351,7 @@ const canGo = (s) => hasNeighbor(s) && doorOpen[s] > 0.9;
 // small label showing which compartment you are in
 const hud = document.createElement('div');
 hud.style.cssText =
-  'position:fixed;top:58px;left:0;right:0;text-align:center;' +
+  'position:fixed;top:12px;left:0;right:0;text-align:center;' +
   'color:rgba(255,255,255,.45);font:14px system-ui,sans-serif;pointer-events:none';
 document.body.appendChild(hud);
 function updateHud() {
