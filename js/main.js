@@ -15,7 +15,7 @@ import { createGuide } from './guide.js';
 // ---------- Device ----------
 const isMobile = matchMedia('(pointer: coarse)').matches;
 
-// ---------- Graphics quality: low / medium / high ----------
+// ---------- Graphics quality: low / medium / high -----F-----
 const QUALITY_PRESETS = {
   //          max resolution, antialias, torch glow, lights on neighbour cars, max glass shards, how far cars are drawn
   low:    { ratio: 0.75, aa: false, spill: 0,   neighborLights: false, maxShards: 80,  visDist: 22,   fps30: true  },
@@ -1123,6 +1123,7 @@ function updateDeepWarning(t) {
 
 function squeal() {
   if (!audioCtx) return;
+  caption('metal squealing', 3);
   const now = audioCtx.currentTime;
   const osc = audioCtx.createOscillator();
   osc.type = 'sawtooth';
@@ -1348,6 +1349,7 @@ function updateJumpButton() {
 }
 
 function startEnding2(side) {
+  markEnding(2);
   if (audioCtx) audioCtx.suspend();   // the game's sounds stop (the ending will get its own)
   curveEvents.length = 0;             // a straight track, so every car lines up with the platform
   nextCurveStart = Infinity;
@@ -1358,6 +1360,7 @@ function startEnding2(side) {
 }
 
 function startEnding3(side) {
+  markEnding(3);
   if (audioCtx) audioCtx.suspend();       // the game's sounds stop, the ending will make its own
   hunt = null;                             // the Darkness stops hunting at the door (this is from Step 19)
   darkness.setForced(false);
@@ -1931,31 +1934,65 @@ function updateStalker(dt) {
 // ---------- Jumpscare: with the torch on, it pops up in front of you and vanishes ----------
 function jumpSound() {
   if (!audioCtx || !hissBuffer) return;
+  caption('sudden screech', 1.5);
   const now = audioCtx.currentTime;
 
-  const osc = audioCtx.createOscillator();     // a screech that rises fast
-  osc.type = 'sawtooth';
-  osc.frequency.setValueAtTime(220, now);
-  osc.frequency.exponentialRampToValueAtTime(1600, now + 0.25);
+  // 1. a deep sub-bass hit that you feel in your chest
+  const sub = audioCtx.createOscillator();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(90, now);
+  sub.frequency.exponentialRampToValueAtTime(30, now + 0.5);
+  const sg = audioCtx.createGain();
+  sg.gain.setValueAtTime(0.0001, now);
+  sg.gain.exponentialRampToValueAtTime(0.6, now + 0.015);
+  sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
+  sub.connect(sg).connect(audioCtx.destination);
+  sub.start(now);
+  sub.stop(now + 0.75);
+
+  // 2. a dissonant screech: three clashing saws, shaking fast, sweeping upward
+  const bp = audioCtx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 3;
+  bp.frequency.setValueAtTime(600, now);
+  bp.frequency.exponentialRampToValueAtTime(3200, now + 0.35);
   const og = audioCtx.createGain();
   og.gain.setValueAtTime(0.0001, now);
-  og.gain.exponentialRampToValueAtTime(0.25, now + 0.03);
-  og.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
-  osc.connect(og).connect(audioCtx.destination);
-  osc.start(now);
-  osc.stop(now + 0.65);
+  og.gain.exponentialRampToValueAtTime(0.16, now + 0.02);
+  og.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
+  bp.connect(og).connect(audioCtx.destination);
 
-  const src = audioCtx.createBufferSource();   // a burst of noise
+  const lfo = audioCtx.createOscillator();   // the shaking (vibrato)
+  lfo.frequency.value = 38;
+  const lfoAmt = audioCtx.createGain();
+  lfoAmt.gain.value = 30;
+  lfo.connect(lfoAmt);
+  lfo.start(now);
+  lfo.stop(now + 0.95);
+
+  [1, 1.06, 1.414].forEach((m) => {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(300 * m, now);
+    osc.frequency.exponentialRampToValueAtTime(900 * m, now + 0.3);
+    lfoAmt.connect(osc.frequency);
+    osc.connect(bp);
+    osc.start(now);
+    osc.stop(now + 0.95);
+  });
+
+  // 3. a burst of noise that fades slowly, like a tail
+  const src = audioCtx.createBufferSource();
   src.buffer = hissBuffer;
   const hp = audioCtx.createBiquadFilter();
   hp.type = 'highpass';
-  hp.frequency.value = 1500;
+  hp.frequency.value = 1200;
   const ng = audioCtx.createGain();
-  ng.gain.setValueAtTime(0.45, now);
-  ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+  ng.gain.setValueAtTime(0.4, now);
+  ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
   src.connect(hp).connect(ng).connect(audioCtx.destination);
   src.start(now);
-  src.stop(now + 0.45);
+  src.stop(now + 0.65);
 
   thudSound(1);
   swordClang(0.7);
@@ -1993,7 +2030,7 @@ function escalatedScare() {
   stalk.timer = 20 + Math.random() * 10;
   torchOn = false;
   if (torchBtn) torchBtn.classList.remove('on');
-  torchJamUntil = gameTime + 4.5;                       // the torch will not turn on
+  torchJamUntil = gameTime + 2.0;                       // the torch comes back quickly, so you can fight back
   silence(3.5);
   lightsOutSound();
   shake = 0.25;
@@ -2047,10 +2084,12 @@ function startChase(angle = 0, scale = 1) {
 function updateChase(dt) {
   if (!chase.on || playerCaught) return;
 
-  chase.timer -= dt;
-  if (chase.timer <= 0) {
+    let stepped = false;
+    chase.timer -= dt;
+    if (chase.timer <= 0) {
     if (chase.stage >= 3) { failChase(); return; }               // you did not turn: it kills you
     chase.stage++;
+    stepped = true;
     chase.timer = WARN_STEP;
     warnEl.textContent = 'Darkness approaching' + '!'.repeat(chase.stage);
     warnEl.style.display = 'block';
@@ -2067,7 +2106,11 @@ function updateChase(dt) {
   darkness.group.rotation.y = Math.atan2(playerX - gx, playerZ - gz);
 
   // you turned and looked at it: it backs away
-  if (lookingAt(gx, 1.0, gz, 0.8)) repelChase(gx, gz);
+   // a flash shows you where it is each time it comes closer
+  if (stepped) { tunnelLight.position.set(gx, 2.2, gz); huntFlash = 0.3; }
+
+  // any light (torch, compartment lights, engine light, lit candle) or looking straight at it makes it back away
+  if (anyLight() || lookingAt(gx, 1.0, gz, 0.7)) repelChase(gx, gz);
 }
 
 // ---------- Holding a pole: it may come from any side, so you must look around ----------
@@ -2158,7 +2201,7 @@ function footstep(run = false) {
   if (!audioCtx || !hissBuffer) return;
   const now = audioCtx.currentTime;
   stepFoot = !stepFoot;
-  const vol = run ? 0.32 : 0.18;
+  const vol = run ? 0.12 : 0.055;
   const out = audioCtx.createStereoPanner();
   out.pan.value = stepFoot ? 0.15 : -0.15;
   out.connect(audioCtx.destination);
@@ -2282,118 +2325,254 @@ function pannedOut(pan) {
 
 function whisperSound(pan, vol = 0.12) {
   if (!audioCtx || !hissBuffer) return;
+  caption('whispers');
   const now = audioCtx.currentTime;
   const out = pannedOut(pan);
-  const n = 5 + Math.floor(Math.random() * 4);
+
+  // a faint echo, so the whisper sounds like it is in a big empty space
+  const echo = audioCtx.createDelay();
+  echo.delayTime.value = 0.17;
+  const fb = audioCtx.createGain();
+  fb.gain.value = 0.35;
+  const wet = audioCtx.createGain();
+  wet.gain.value = 0.5;
+  echo.connect(fb).connect(echo);
+  echo.connect(wet).connect(out);
+
+  const bus = audioCtx.createGain();
+  bus.connect(out);
+  bus.connect(echo);
+
+  // two filter pitches per "vowel", like a mouth shape
+  const vowels = [[700, 1200], [400, 2000], [300, 800], [550, 1800]];
+  const n = 4 + Math.floor(Math.random() * 3);
   let at = 0;
-  for (let i = 0; i < n; i++) {                       // short airy syllables
-    const len = 0.1 + Math.random() * 0.18;
+  for (let i = 0; i < n; i++) {
+    const len = 0.18 + Math.random() * 0.25;
+    const [f1, f2] = vowels[Math.floor(Math.random() * vowels.length)];
+
     const src = audioCtx.createBufferSource();
     src.buffer = hissBuffer;
-    const bp = audioCtx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 4;
-    bp.frequency.value = 1400 + Math.random() * 1800;
-    const g = audioCtx.createGain();
-    g.gain.setValueAtTime(0.0001, now + at);
-    g.gain.exponentialRampToValueAtTime(vol, now + at + len * 0.3);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + at + len);
-    src.connect(bp).connect(g).connect(out);
-    src.start(now + at);
+    const env = audioCtx.createGain();
+    env.gain.setValueAtTime(0.0001, now + at);
+    env.gain.exponentialRampToValueAtTime(vol * 4, now + at + len * 0.35);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + at + len);
+    src.connect(env);
+
+    [[f1, 1], [f2, 0.6]].forEach(([f, level]) => {
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 8;
+      bp.frequency.setValueAtTime(f, now + at);
+      bp.frequency.linearRampToValueAtTime(f * (0.8 + Math.random() * 0.4), now + at + len); // the mouth moves
+      const g = audioCtx.createGain();
+      g.gain.value = level;
+      env.connect(bp).connect(g).connect(bus);
+    });
+
+    src.start(now + at, Math.random() * 0.5, len + 0.05);
     src.stop(now + at + len + 0.05);
-    at += len + 0.05 + Math.random() * 0.12;
+    at += len + 0.04 + Math.random() * 0.15;
   }
 }
 
 function breathSound(pan, vol = 0.18) {
   if (!audioCtx || !hissBuffer) return;
+  caption('heavy breathing', 4);
   const now = audioCtx.currentTime;
   const out = pannedOut(pan);
-  for (let i = 0; i < 3; i++) {                       // slow breaths in and out
-    const at = i * 2.1;
+
+  // one half of a breath: filtered noise that sweeps from f0 to f1, with a rattle in it
+  const phase = (at, len, f0, f1, level) => {
     const src = audioCtx.createBufferSource();
     src.buffer = hissBuffer;
-    const lp = audioCtx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 900;
-    const g = audioCtx.createGain();
-    g.gain.setValueAtTime(0.0001, now + at);
-    g.gain.exponentialRampToValueAtTime(vol, now + at + 0.8);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + at + 1.7);
-    src.connect(lp).connect(g).connect(out);
-    src.start(now + at);
-    src.stop(now + at + 1.8);
+    src.loop = true;
+
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(f0, now + at);
+    bp.frequency.linearRampToValueAtTime(f1, now + at + len);
+
+    // the rattle: the volume shakes quickly, like phlegm in a throat
+    const rasp = audioCtx.createGain();
+    rasp.gain.value = 0.7;
+    const lfo = audioCtx.createOscillator();
+    lfo.frequency.value = 24 + Math.random() * 10;
+    const lfoAmt = audioCtx.createGain();
+    lfoAmt.gain.value = 0.3;
+    lfo.connect(lfoAmt).connect(rasp.gain);
+    lfo.start(now + at);
+    lfo.stop(now + at + len + 0.1);
+
+    const env = audioCtx.createGain();
+    env.gain.setValueAtTime(0.0001, now + at);
+    env.gain.exponentialRampToValueAtTime(level, now + at + len * 0.45);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + at + len);
+
+    src.connect(bp).connect(rasp).connect(env).connect(out);
+    src.start(now + at, Math.random() * 0.5);
+    src.stop(now + at + len + 0.1);
+  };
+
+  let at = 0;
+  for (let i = 0; i < 3; i++) {
+    const inLen = 0.8 + Math.random() * 0.3;
+    const outLen = 1.1 + Math.random() * 0.4;
+    phase(at, inLen, 450, 1100, vol * 1.6);               // inhale: gets sharper
+    at += inLen + 0.15 + Math.random() * 0.2;             // a short pause
+    phase(at, outLen, 800, 300, vol * 1.3);               // exhale: slow and low
+    at += outLen + 0.3 + Math.random() * 0.5;             // uneven, so it does not feel like a machine
   }
 }
 
 function knockSound(pan, vol = 0.5) {
   if (!audioCtx || !hissBuffer) return;
+  caption('slow knocking', 2.5);
   const now = audioCtx.currentTime;
   const out = pannedOut(pan);
-  for (let i = 0; i < 3; i++) {                       // three slow knocks on the wall
-    const at = i * 0.3 + Math.random() * 0.05;
+
+  // a little room echo, so the knock sounds like it is inside the empty train
+  const echo = audioCtx.createDelay();
+  echo.delayTime.value = 0.11;
+  const fb = audioCtx.createGain();
+  fb.gain.value = 0.3;
+  const wet = audioCtx.createGain();
+  wet.gain.value = 0.4;
+  echo.connect(fb).connect(echo);
+  echo.connect(wet).connect(out);
+  const bus = audioCtx.createGain();
+  bus.connect(out);
+  bus.connect(echo);
+
+  const times = [0, 0.42 + Math.random() * 0.12, 1.05 + Math.random() * 0.2]; // slow, deliberate
+  times.forEach((at, k) => {
+    const level = vol * (k === 2 ? 1.15 : 0.85 + Math.random() * 0.25);       // the last one hits hardest
+
+    // 1. the body of the hit: a short low thump
     const osc = audioCtx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(110, now + at);
-    osc.frequency.exponentialRampToValueAtTime(55, now + at + 0.12);
+    osc.frequency.setValueAtTime(150, now + at);
+    osc.frequency.exponentialRampToValueAtTime(60, now + at + 0.1);
     const g = audioCtx.createGain();
-    g.gain.setValueAtTime(vol, now + at);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.18);
-    osc.connect(g).connect(out);
+    g.gain.setValueAtTime(level * 0.8, now + at);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.15);
+    osc.connect(g).connect(bus);
     osc.start(now + at);
-    osc.stop(now + at + 0.2);
+    osc.stop(now + at + 0.18);
+
+    // 2. the sharp "tock" of the knuckle
     const src = audioCtx.createBufferSource();
     src.buffer = hissBuffer;
-    const lp = audioCtx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 500;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.5;
+    bp.frequency.value = 1400 + Math.random() * 400;
     const ng = audioCtx.createGain();
-    ng.gain.setValueAtTime(vol * 0.6, now + at);
-    ng.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.06);
-    src.connect(lp).connect(ng).connect(out);
-    src.start(now + at);
-    src.stop(now + at + 0.1);
-  }
-}
+    ng.gain.setValueAtTime(level * 0.9, now + at);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.05);
+    src.connect(bp).connect(ng).connect(bus);
+    src.start(now + at, Math.random() * 0.5);
+    src.stop(now + at + 0.07);
 
+    // 3. the metal ring: uneven overtones that fade out slowly
+    const base = 210 + Math.random() * 60;
+    [1, 2.4, 4.1].forEach((m, i) => {
+      const r = audioCtx.createOscillator();
+      r.type = 'sine';
+      r.frequency.value = base * m;
+      const rg = audioCtx.createGain();
+      rg.gain.setValueAtTime(level * 0.12 / (i + 1), now + at);
+      rg.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.5 / (i + 1) + 0.15);
+      r.connect(rg).connect(bus);
+      r.start(now + at);
+      r.stop(now + at + 0.7);
+    });
+  });
+}
 // the Darkness has no mouth: its "laugh" is its swords ringing together in a mocking rhythm, over a hollow breath
 function laughSound(pan = 0, vol = 0.2) {
   if (!audioCtx || !hissBuffer) return;
+  caption('hollow laughter, swords ringing', 3);
   const now = audioCtx.currentTime;
   const out = pannedOut(pan);
   const n = 6 + Math.floor(Math.random() * 3);
-  silence(n * 0.2 + 0.8);                          // the train goes quiet so you hear it
-  let at = 0;
-  const base = 560 + Math.random() * 120;
+  silence(n * 0.25 + 1.2);                         // the train goes quiet so you hear it
 
+  // a cold echo, so the laugh fills the empty car
+  const echo = audioCtx.createDelay();
+  echo.delayTime.value = 0.2;
+  const fb = audioCtx.createGain();
+  fb.gain.value = 0.38;
+  const wet = audioCtx.createGain();
+  wet.gain.value = 0.5;
+  echo.connect(fb).connect(echo);
+  echo.connect(wet).connect(out);
+  const bus = audioCtx.createGain();
+  bus.connect(out);
+  bus.connect(echo);
+
+  let at = 0;
+  const base = 140 + Math.random() * 30;           // the pitch of the hollow voice
   for (let i = 0; i < n; i++) {
-    const f = base * (1 - i * 0.04);               // each ring a little lower, like a sinking laugh
-    [1, 2.76, 5.4].forEach((m, k) => {             // metal overtones, same family as swordClang
-      const osc = audioCtx.createOscillator();
+    const len = 0.16 + Math.random() * 0.07;
+    const f = base * (1 - i * 0.05);               // each "ha" a little lower, like a sinking laugh
+    const t0 = now + at;
+
+    // 1. the hollow voice: a buzzing tone that slides down, shaped like an "ah"
+    const env = audioCtx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.exponentialRampToValueAtTime(vol * 1.2, t0 + 0.03);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    env.connect(bus);
+    [[700, 1], [1100, 0.6]].forEach(([ff, level]) => {
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 5;
+      bp.frequency.value = ff;
       const g = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f * m;
-      g.gain.setValueAtTime((vol * 0.35) / (k + 1), now + at);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.5 / (k + 1) + 0.1);
-      osc.connect(g).connect(out);
-      osc.start(now + at);
-      osc.stop(now + at + 0.7);
+      g.gain.value = level;
+      bp.connect(g).connect(env);
+      [1, 1.01].forEach((d) => {                   // two slightly different tones, so it sounds rough
+        const osc = audioCtx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f * 1.15 * d, t0);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.8 * d, t0 + len);
+        osc.connect(bp);
+        osc.start(t0);
+        osc.stop(t0 + len + 0.05);
+      });
     });
 
-    const br = audioCtx.createBufferSource();      // a hollow breath under each ring
+    // 2. the puff of breath at the start of each "ha"
+    const br = audioCtx.createBufferSource();
     br.buffer = hissBuffer;
-    const lp = audioCtx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 700;
+    const bb = audioCtx.createBiquadFilter();
+    bb.type = 'bandpass';
+    bb.Q.value = 1;
+    bb.frequency.value = 1500;
     const bg = audioCtx.createGain();
-    bg.gain.setValueAtTime(0.0001, now + at);
-    bg.gain.exponentialRampToValueAtTime(vol * 0.5, now + at + 0.05);
-    bg.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.22);
-    br.connect(lp).connect(bg).connect(out);
-    br.start(now + at);
-    br.stop(now + at + 0.25);
+    bg.gain.setValueAtTime(vol * 0.5, t0);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
+    br.connect(bb).connect(bg).connect(bus);
+    br.start(t0, Math.random() * 0.5, 0.12);
+    br.stop(t0 + 0.12);
 
-    at += 0.17 + Math.random() * 0.12;             // uneven timing, so it feels alive and not a metronome
+    // 3. a sword ring under it, with uneven metal overtones
+    const ring = base * 4 * (1 - i * 0.04);
+    [1, 2.76, 5.4].forEach((m, k) => {
+      const r = audioCtx.createOscillator();
+      r.type = 'sine';
+      r.frequency.value = ring * m;
+      const rg = audioCtx.createGain();
+      rg.gain.setValueAtTime((vol * 0.25) / (k + 1), t0);
+      rg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.45 / (k + 1) + 0.1);
+      r.connect(rg).connect(bus);
+      r.start(t0);
+      r.stop(t0 + 0.6);
+    });
+
+    at += len + 0.05 + Math.random() * 0.1;        // uneven timing, so it feels alive
   }
 }
 
@@ -2410,6 +2589,67 @@ function updateAmbience(dt) {
   else if (r < 0.7) breathSound(side * 0.6);
   else knockSound(side);
 }
+
+// ---------- Sound captions: short text for important sounds ----------
+let captionsOn = true;
+try { if (localStorage.getItem('captions') === 'off') captionsOn = false; } catch (e) { /* storage blocked: captions stay on */ }
+
+const capEl = document.createElement('div');
+capEl.style.cssText =
+  'position:fixed;bottom:36px;left:0;right:0;text-align:center;color:rgba(255,255,255,.8);pointer-events:none;display:none;' +
+  'font:italic 15px system-ui,sans-serif;letter-spacing:.05em;line-height:1.5;text-shadow:0 0 6px #000';
+document.body.appendChild(capEl);
+
+const capLines = [];   // { text, left } the lines on screen, at most 2
+
+function caption(text, seconds = 2.2) {
+  if (!captionsOn) return;
+  const same = capLines.find((l) => l.text === text);
+  if (same) { same.left = seconds; return; }   // the same sound again: just keep it longer
+  capLines.push({ text, left: seconds });
+  if (capLines.length > 2) capLines.shift();   // the oldest line goes first
+}
+
+function updateCaptions(dt) {
+  if (caughtEl.style.display === 'flex') capLines.length = 0;   // the death screen is showing: no captions
+  for (let i = capLines.length - 1; i >= 0; i--) {
+    capLines[i].left -= dt;
+    if (capLines[i].left <= 0) capLines.splice(i, 1);
+  }
+  capEl.innerHTML = capLines.map((l) => `[${l.text}]`).join('<br>');
+  capEl.style.display = capLines.length ? 'block' : 'none';
+  ccBtn.style.display = isMobile ? 'block' : 'none';   // phones only
+}
+
+function toggleCaptions() {
+  captionsOn = !captionsOn;
+  try { localStorage.setItem('captions', captionsOn ? 'on' : 'off'); } catch (e) { /* storage blocked: it only lasts this game */ }
+  if (!captionsOn) capLines.length = 0;
+  paintCcBtn();
+  toast(captionsOn ? 'Captions on' : 'Captions off');
+  clickSound();
+}
+
+// the "CC" button (phones only): tap to turn captions on or off
+const ccBtn = document.createElement('button');
+ccBtn.textContent = 'CC';
+ccBtn.style.cssText =
+  'position:fixed;top:104px;right:12px;z-index:50;width:38px;height:30px;border-radius:8px;display:none;' +
+  'border:1.5px solid rgba(255,255,255,.5);background:rgba(0,0,0,.4);color:#fff;' +
+  'font:700 12px system-ui,sans-serif;letter-spacing:.04em;cursor:pointer;padding:0;' +
+  'touch-action:none;user-select:none;-webkit-tap-highlight-color:transparent';
+document.body.appendChild(ccBtn);
+ccBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  startTrainSound();
+  toggleCaptions();
+});
+
+function paintCcBtn() {
+  ccBtn.style.opacity = captionsOn ? '1' : '0.4';
+}
+paintCcBtn();
 
 // ---------- Broken station speaker: announcements while you wait for help ----------
 const ANNOUNCEMENTS = [
@@ -2515,6 +2755,7 @@ const DARK_DIST = [9, 7, 5.5, 4, 3, 2.2]; // how far in front of you it stands, 
 
 function lightsOutSound() {
   if (!audioCtx || !hissBuffer) return;
+  caption('power failing', 2);
   const now = audioCtx.currentTime;
   const osc = audioCtx.createOscillator();          // a power-down whine
   osc.type = 'sawtooth';
@@ -2970,7 +3211,15 @@ function floatSound(vol = 0.5) {
 }
 
 // ---------- Heartbeat: faster and louder when the Darkness is close ----------
-const heart = { timer: 1, danger: 0, pulse: 0 };
+const heart = { timer: 1, danger: 0, pulse: 0, since: 99 };   // since = seconds since the last beat started
+
+// how hard the view is kicked right now: a strong "lub", then a softer "dub" 0.24 s later
+function heartKick() {
+  const s = heart.since;
+  const lub = Math.exp(-s * 14);
+  const dub = s > 0.24 ? 0.6 * Math.exp(-(s - 0.24) * 14) : 0;
+  return (lub + dub) * heart.danger;
+}
 
 const heartEl = document.createElement('div');
 heartEl.style.cssText =
@@ -2993,23 +3242,58 @@ function dangerLevel() {
 }
 
 function beat(vol) {
-  if (!audioCtx) return;
+  if (!audioCtx || !hissBuffer) return;
+  caption('heartbeat', 0.9);
   const now = audioCtx.currentTime;
-  [[0, 1], [0.2, 0.65]].forEach(([at, k]) => {                       // lub-dub
-    const osc = audioCtx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(75, now + at);
-    osc.frequency.exponentialRampToValueAtTime(38, now + at + 0.16);
-    const g = audioCtx.createGain();
-    g.gain.setValueAtTime(vol * k, now + at);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.22);
-    osc.connect(g).connect(audioCtx.destination);
-    osc.start(now + at);
-    osc.stop(now + at + 0.25);
+
+  // [when, strength, start pitch, end pitch]: the "lub" is stronger and lower, the "dub" is softer and higher
+  [[0, 1, 120, 48], [0.24, 0.65, 150, 58]].forEach(([at, k, top, low]) => {
+    const t0 = now + at;
+    const v = vol * k;
+
+    // 1. the body of the thump: a low tone that drops quickly
+    const body = audioCtx.createOscillator();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(top, t0);
+    body.frequency.exponentialRampToValueAtTime(low, t0 + 0.13);
+    const bg = audioCtx.createGain();
+    bg.gain.setValueAtTime(0.0001, t0);
+    bg.gain.exponentialRampToValueAtTime(v * 1.3, t0 + 0.012);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+    body.connect(bg).connect(audioCtx.destination);
+    body.start(t0);
+    body.stop(t0 + 0.27);
+
+    // 2. a higher tone one octave up, so phone and laptop speakers can play it
+    const up = audioCtx.createOscillator();
+    up.type = 'triangle';
+    up.frequency.setValueAtTime(top * 2, t0);
+    up.frequency.exponentialRampToValueAtTime(low * 2, t0 + 0.1);
+    const ug = audioCtx.createGain();
+    ug.gain.setValueAtTime(0.0001, t0);
+    ug.gain.exponentialRampToValueAtTime(v * 0.45, t0 + 0.01);
+    ug.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+    up.connect(ug).connect(audioCtx.destination);
+    up.start(t0);
+    up.stop(t0 + 0.16);
+
+    // 3. the muffled knock of the chest: a short burst of low noise
+    const src = audioCtx.createBufferSource();
+    src.buffer = hissBuffer;
+    const lp = audioCtx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 220;
+    const ng = audioCtx.createGain();
+    ng.gain.setValueAtTime(v * 1.1, t0);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+    src.connect(lp).connect(ng).connect(audioCtx.destination);
+    src.start(t0, Math.random() * 0.5, 0.1);
+    src.stop(t0 + 0.1);
   });
 }
 
 function updateHeart(dt) {
+  heart.since += dt;
   const quiet = playerCaught && !kill.on;
   const target = quiet ? 0 : dangerLevel();
   heart.danger += (target - heart.danger) * Math.min(1, dt * 2);     // it rises and falls slowly
@@ -3023,6 +3307,7 @@ function updateHeart(dt) {
   heart.timer = 60 / (62 + 100 * heart.danger);                      // about 62 to 160 beats per minute
   beat(0.06 + 0.4 * heart.danger);
   heart.pulse = 1;
+  heart.since = 0;
 }
 
 // ---------- Torch charging port (fixed on a wall, you can't pick it up) ----------
@@ -3625,6 +3910,18 @@ function tryRearDoor() {
   return true;
 }
 
+// ---------- Ending tracker: remembers which endings the player has found ----------
+const ENDING_KEY = 'endingsFound';   // saved as a list like [1,3]. The home screen reads the same key
+
+function markEnding(n) {
+  try {
+    const found = JSON.parse(localStorage.getItem(ENDING_KEY) || '[]');
+    if (!found.includes(n)) {
+      found.push(n);
+      localStorage.setItem(ENDING_KEY, JSON.stringify(found));
+    }
+  } catch (e) { /* storage blocked: the game still works, it just forgets */ }
+}
 
 const CLIMB_MAX_KMH = 25;
 const CLIMB_MAX_SPEED = CLIMB_MAX_KMH / 3.6; // journey.speed is in m/s
@@ -3645,6 +3942,7 @@ function nearRearGlass() {
 // what happens when you climb out (the escape goes here in Step 4)
 function onClimb() {
   hasClimbed = true;
+  markEnding(1);
   if (audioCtx) audioCtx.suspend();
   curveEvents.length = 0;      // a straight track for the ending
   nextCurveStart = Infinity;
@@ -3815,6 +4113,7 @@ function tryGlass(cx, cy) {
 
 function crashSound() {
   if (!audioCtx || !hissBuffer) return;
+  caption('crash', 1.5);
   const now = audioCtx.currentTime;
   const src = audioCtx.createBufferSource();
   src.buffer = hissBuffer;
@@ -3999,6 +4298,7 @@ function swordClang(vol = 0.5) {
 // sword dragged along metal: a thin screeching scrape
 function swordScrape(seconds = 0.8, vol = 0.3) {
   if (!audioCtx || !hissBuffer) return;
+  caption('metal scraping', 1.5);
   const now = audioCtx.currentTime;
   const src = audioCtx.createBufferSource();
   src.buffer = hissBuffer;
@@ -4206,6 +4506,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyQ' && !e.repeat) swapHands();
   if (e.code === 'KeyG' && !e.repeat) dropItem();
   if (e.code === 'KeyR' && !e.repeat) cycleItem();
+  if (e.code === 'KeyC' && !e.repeat) toggleCaptions();
 });
 window.addEventListener('keyup', (e) => (keys[e.code] = false));
 window.addEventListener('blur', () => {
@@ -4321,6 +4622,7 @@ function clack(delay) {
 }
 
 function horn(vol = 1) {
+  caption('train horn', 2);
   const now = audioCtx.currentTime;
   const g = audioCtx.createGain();
   g.gain.setValueAtTime(0.0001, now);
@@ -4390,6 +4692,7 @@ function updateEngineSound(dt) {
 
 function doorSound(opening) {
   if (!audioCtx || !hissBuffer) return;
+  caption(opening ? 'door hissing open' : 'door sliding shut', 1.5);
   const now = audioCtx.currentTime;
 
   const src = audioCtx.createBufferSource();
@@ -4590,10 +4893,9 @@ function updateGuide(dt) {
 
   // one short goal, never the story
   let goal = null;
-  if (journey.state === 'running') {
+    if (journey.state === 'running') {
     if (!fa.everTorch) goal = { text: 'Find a light', dir: null };
-    else if (carIndex > 0 || playerZ > -11) goal = { text: 'Reach the driver\u2019s cab', dir: -1 };
-    else goal = { text: 'Stop the train', dir: null };
+    else goal = { text: 'Look for a way out', dir: null };
   } else if (journey.state === 'saved') {
     goal = { text: 'Stay alive', dir: null };
   }
@@ -4612,7 +4914,8 @@ function animate() {
   const rawDt = clock.getDelta();
   if (isPortraitPhone()) return; // upright phone: the "turn sideways" screen is showing, game paused
   joyEl.style.display = isMobile && !opening.active && !ending.active && !ending2.active && !ending3.active ? 'block' : 'none';
-  if (opening.active || ending.active || ending2.active || ending3.active) {
+    if (opening.active || ending.active || ending2.active || ending3.active) {
+    ccBtn.style.display = 'none';
     candleBtn.style.display = 'none';
     nextBtn.style.display = 'none';
     jumpBtn.style.display = 'none';
@@ -4726,6 +5029,7 @@ function animate() {
   updateFront(dt);
   updateHeart(dt);
   updateGuide(dt);
+  updateCaptions(dt);
   swingHandles(ownHandles, curveAmount, t);
 
   // walking, relative to where you look
@@ -4830,6 +5134,10 @@ else if (playerZ < -12.5 && canGo(-1)) switchCar(-1);
     camera.rotation.z += Math.sin(t * 90) * 0.04 * shake;
   }
 
+  const hk = heartKick();                 // the view thumps with your heart
+  camera.position.y -= 0.018 * hk;
+  camera.rotation.x += 0.01 * hk;
+
   camera.position.y += kills.cam.dy;
   camera.rotation.z += kills.cam.roll;
   camera.rotation.x += kills.cam.pitch;
@@ -4858,7 +5166,7 @@ const ending = createEnding({
   host: compartment,
   darkness,
   zRear: CAB_JOINT + CAB_LEN,
-  hideEls: [hud, toastEl, itemPrompt, holdPrompt, holdHint, callEl, batteryEl, invEl, document.getElementById('controls')],
+  hideEls: [hud, toastEl, itemPrompt, holdPrompt, holdHint, callEl, capEl, batteryEl, invEl, document.getElementById('controls')],
 });
 
 const ending2 = createEnding2({
@@ -4866,7 +5174,7 @@ const ending2 = createEnding2({
   camera,
   darkness,
   outside,
-  hideEls: [hud, toastEl, itemPrompt, holdPrompt, holdHint, callEl, batteryEl, invEl, joyEl, document.getElementById('controls')],
+  hideEls: [hud, toastEl, itemPrompt, holdPrompt, holdHint, callEl, capEl, batteryEl, invEl, joyEl, document.getElementById('controls')],
 });
 
 const ending3 = createEnding3({
@@ -4874,7 +5182,7 @@ const ending3 = createEnding3({
   camera,
   darkness,
   outside,
-  hideEls: [hud, toastEl, itemPrompt, holdPrompt, holdHint, callEl, batteryEl, invEl, joyEl, document.getElementById('controls')],
+  hideEls: [hud, toastEl, itemPrompt, holdPrompt, holdHint, callEl, capEl, batteryEl, invEl, joyEl, document.getElementById('controls')],
 });
 
 skinHud({

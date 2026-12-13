@@ -1,7 +1,8 @@
 // ============================================================================
 //  home.js : the home screen (landscape)
-//  Title with blood dripping from K, E, S, S, a sword flourish, embers,
-//  a dead train in the fog, and game-style buttons.
+//  Title soaked in blood: streaks running down the letters, spatter, and real
+//  viscous drips (swell, run, stall, drop) drawn on a canvas, a sword flourish,
+//  embers, a dead train in the fog, and game-style buttons.
 //
 //  usage:  const home = createHome({ onPlay: () => opening.start() });
 // ============================================================================
@@ -11,9 +12,34 @@ const TITLE_TOP = 'ESCAPE';
 const TITLE_MID = 'from';
 const TITLE_MAIN = 'DARKNESS';
 const TAGLINE = 'THE DARKNESS ENVIRONMENT';
-const DRIP_LETTERS = ['K', 'E', 'S'];   // every one of these letters in the main word bleeds
+const DRIP_TOP = ['C', 'P'];          // letters of ESCAPE that bleed
+const DRIP_MAIN = ['R', 'K', 'S'];    // letters of DARKNESS that bleed  ("from" never bleeds)
 function getGfx() { try { return localStorage.getItem('gfx'); } catch (e) { return null; } }
+// the endings the player has found (saved by main.js under the same key)
+function getEndings() {
+  try {
+    const list = JSON.parse(localStorage.getItem('endingsFound') || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
 const EMBER_COUNT = getGfx() === 'low' ? 25 : 70;
+
+// fine grit used inside the letters so the red looks caked and uneven, not like a flat gradient
+const GRIT_SVG =
+  "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'>" +
+  "<filter id='n' x='0' y='0' width='100%' height='100%'>" +
+  "<feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/>" +
+  "<feColorMatrix values='0 0 0 0 .08  0 0 0 0 0  0 0 0 0 0  0 0 0 1.7 -.66'/></filter>" +
+  "<rect width='160' height='160' filter='url(#n)'/></svg>";
+const GRIT = `url("data:image/svg+xml;utf8,${encodeURIComponent(GRIT_SVG)}")`;
+
+// roughens the edges of the letters a little, like torn / eroded paint
+const ROUGH_SVG =
+  '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
+  '<filter id="hmRough" x="-4%" y="-4%" width="108%" height="108%">' +
+  '<feTurbulence type="fractalNoise" baseFrequency=".55" numOctaves="2" seed="7" result="n"/>' +
+  '<feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>' +
+  '</filter></defs></svg>';
 
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700&display=swap');
@@ -30,50 +56,50 @@ const CSS = `
   gap:clamp(6px,2.2vh,22px);padding:0 4vw}
 
 /* ---------- title ---------- */
-.hm-title{display:flex;flex-direction:column;align-items:center;line-height:1;
-  filter:drop-shadow(0 0 18px rgba(200,10,20,.55)) drop-shadow(0 3px 0 rgba(0,0,0,.9))}
-.hm-top{font-family:'Cinzel Decorative','Cinzel',Georgia,serif;font-weight:700;font-size:clamp(20px,8.5vh,64px);
-  letter-spacing:.42em;margin-right:-.42em}
-.hm-mid{font-family:'Cinzel Decorative','Cinzel',Georgia,serif;font-style:italic;font-weight:700;
-  font-size:clamp(11px,3.6vh,26px);letter-spacing:.3em;margin:.2em 0 .1em;color:#8f1017}
-.hm-main{font-family:'Cinzel Decorative','Cinzel',Georgia,serif;font-weight:900;
-  font-size:clamp(40px,19vh,150px);letter-spacing:.03em;white-space:nowrap}
-.hm-red{display:inline-block;position:relative;
-  background:linear-gradient(180deg,#ff3b40 0%,#d4141c 42%,#7a050b 78%,#3d0206 100%);
-  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.hm-titlewrap{position:relative;display:flex;flex-direction:column;align-items:center;
+  gap:clamp(6px,2.2vh,22px)}
+.hm-blood{position:absolute;left:0;top:0;pointer-events:none}
+.hm-bl{display:inline-block;width:0;height:0;vertical-align:baseline}   /* measures the text baseline */
 
-/* a thin bright edge that sweeps across the big word, like light running along a blade */
-.hm-main{position:relative}
+.hm-title{display:flex;flex-direction:column;align-items:center;line-height:1;
+  filter:drop-shadow(0 0 16px rgba(120,0,8,.6)) drop-shadow(0 3px 1px rgba(0,0,0,.95))}
+.hm-top{font-family:'Cinzel Decorative','Cinzel',Georgia,serif;font-weight:700;font-size:clamp(20px,8.5vh,64px);
+  letter-spacing:.42em;margin-right:-.42em;white-space:nowrap}
+.hm-mid{font-family:'Cinzel Decorative','Cinzel',Georgia,serif;font-style:italic;font-weight:700;
+  font-size:clamp(11px,3.6vh,26px);letter-spacing:.3em;margin:.2em 0 .1em;color:#6e0c12}
+.hm-main{font-family:'Cinzel Decorative','Cinzel',Georgia,serif;font-weight:900;position:relative;
+  font-size:clamp(40px,19vh,150px);letter-spacing:.03em;white-space:nowrap}
+
+/* the letters are forged steel: bright top edge, a dark "fuller" line through the middle,
+   so the blood on top of them stands out */
+.hm-red{display:inline-block;position:relative;filter:url(#hmRough);
+  background:
+    ${GRIT} 0 0/160px 160px,
+    linear-gradient(180deg,rgba(255,255,255,.7) 0%,rgba(255,255,255,0) 9%),
+    linear-gradient(180deg,#e2e8ee 0%,#a3aeb7 27%,#5d6872 48%,#1d2329 51%,#4f5a63 66%,#14181d 100%);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;
+  -webkit-text-stroke:.6px rgba(230,240,248,.3)}
+
+/* light running along the steel */
 .hm-main::after{content:'';position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
-  background:linear-gradient(105deg,transparent 40%,rgba(255,220,210,.5) 50%,transparent 60%);
+  background:linear-gradient(105deg,transparent 40%,rgba(255,255,255,.6) 50%,transparent 60%);
   background-size:250% 100%;background-position:130% 0;
-  -webkit-mask:linear-gradient(#000,#000);animation:hmShine 7s ease-in-out 2.5s infinite;opacity:.55}
+  -webkit-mask:linear-gradient(#000,#000);animation:hmShine 6s ease-in-out 2s infinite;opacity:.6}
 @keyframes hmShine{0%{background-position:130% 0}35%,100%{background-position:-60% 0}}
 
-/* blood */
-.hm-drip{position:absolute;top:80%;width:var(--w);height:0;border-radius:0 0 var(--w) var(--w);
-  background:linear-gradient(180deg,#b00d15,#6d040a);
-  -webkit-text-fill-color:initial;opacity:0;pointer-events:none;
-  animation:hmDrip var(--dur) cubic-bezier(.45,.05,.55,.95) var(--delay) infinite}
-.hm-drip::after{content:'';position:absolute;left:50%;bottom:calc(var(--w) * -.9);width:calc(var(--w) * 1.9);
-  height:calc(var(--w) * 2.3);transform:translateX(-50%);background:#6d040a;
-  border-radius:50% 50% 50% 50% / 38% 38% 62% 62%}
-@keyframes hmDrip{
-  0%{height:0;opacity:0;transform:translateY(0)}
-  6%{opacity:1}
-  62%{height:var(--len);opacity:1;transform:translateY(0)}
-  80%{height:var(--len);opacity:1;transform:translateY(0)}
-  100%{height:var(--len);opacity:0;transform:translateY(calc(var(--len) * .9))}
-}
-.hm-pool{position:absolute;left:50%;top:84%;width:70%;height:5px;transform:translateX(-50%);
-  background:radial-gradient(ellipse,rgba(120,4,10,.55),rgba(0,0,0,0) 70%);pointer-events:none}
-
-/* ---------- sword flourish ---------- */
-.hm-sword{width:min(66vw,560px);height:auto;overflow:visible;
+/* ---------- sword ---------- */
+.hm-sword{width:min(72vw,640px);height:auto;overflow:visible;
   filter:drop-shadow(0 0 6px rgba(190,10,20,.5))}
 
 .hm-tag{font-size:clamp(9px,2.3vh,15px);letter-spacing:.36em;text-transform:uppercase;color:#7a2a2e;
   text-shadow:0 0 8px #000;margin-right:-.36em}
+
+  /* ---------- endings found ---------- */
+.hm-ends{display:flex;align-items:center;gap:12px;font-size:clamp(9px,2.1vh,14px);letter-spacing:.3em;
+  text-transform:uppercase;color:#7a2a2e;text-shadow:0 0 8px #000}
+.hm-ends i{display:inline-block;width:clamp(8px,1.8vh,12px);height:clamp(8px,1.8vh,12px);
+  transform:rotate(45deg);border:1px solid rgba(160,20,28,.8);background:transparent}
+.hm-ends i.on{background:#c3161f;box-shadow:0 0 8px rgba(230,20,30,.8)}
 
 /* ---------- menu ---------- */
 .hm-menu{display:flex;gap:clamp(10px,2vw,22px);align-items:center;margin-top:clamp(2px,1.4vh,14px)}
@@ -107,12 +133,12 @@ const CSS = `
 @media (orientation:portrait){.hm-rot{display:flex}}
 
 @media (prefers-reduced-motion:reduce){
-  .hm-drip{animation:none;height:var(--len);opacity:1}
   .hm-main::after,.hm-play{animation:none}
 }
 `;
 
 const rand = (a, b) => a + Math.random() * (b - a);
+const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
 
 // a long blade going out to the left and right, curved guard and a red stone in the middle
 function swordSVG() {
@@ -131,12 +157,19 @@ function swordSVG() {
     <linearGradient id="hmGlint" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
+    <linearGradient id="hmSmear" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#5a0508" stop-opacity=".95"/><stop offset="1" stop-color="#8a0c12" stop-opacity="0"/>
+</linearGradient>
   </defs>
   <!-- blades -->
   <path d="M276 20 L10 23 L276 26 Z" fill="url(#hmBladeL)"/>
   <path d="M324 20 L590 23 L324 26 Z" fill="url(#hmBladeR)"/>
   <path d="M276 22.4 L40 23 L276 23.6 Z" fill="#fff" opacity=".55"/>
   <path d="M324 22.4 L560 23 L324 23.6 Z" fill="#fff" opacity=".55"/>
+  <!-- blood smeared along the steel -->
+<path d="M276 21.2 L176 22.4 L200 23.6 L276 25 Z" fill="url(#hmSmear)"/>
+<path d="M324 21.2 L424 22.4 L400 23.6 L324 25 Z" fill="url(#hmSmear)" transform="translate(600 0) scale(-1 1) translate(-600 0)" opacity="0"/>
+<path d="M324 21.2 L424 22.4 L400 23.6 L324 25 Z" fill="#6a0910" opacity=".7"/>
   <!-- curved flourishes under the blades -->
   <path d="M262 30 C226 40 190 42 150 36 C128 33 112 36 104 44" fill="none" stroke="#9c0f17" stroke-width="1.6" stroke-linecap="round"/>
   <path d="M338 30 C374 40 410 42 450 36 C472 33 488 36 496 44" fill="none" stroke="#9c0f17" stroke-width="1.6" stroke-linecap="round"/>
@@ -155,31 +188,334 @@ function swordSVG() {
 </svg>`;
 }
 
-// the main word: every letter is its own span, K / E / S get blood
-function buildMainWord() {
+// a word where every letter is its own span (the blood canvas measures each letter)
+function buildWord(text, cls) {
   const wrap = document.createElement('div');
-  wrap.className = 'hm-main';
-  wrap.setAttribute('aria-label', TITLE_MAIN);
-  [...TITLE_MAIN].forEach((ch) => {
+  wrap.className = cls;
+  wrap.setAttribute('aria-label', text);
+  [...text].forEach((ch) => {
     const s = document.createElement('span');
     s.className = 'hm-red';
     s.textContent = ch;
-    if (DRIP_LETTERS.includes(ch)) {
-      const n = Math.random() < 0.5 ? 2 : 1;
-      for (let i = 0; i < n; i++) {
-        const d = document.createElement('i');
-        d.className = 'hm-drip';
-        d.style.left = rand(22 + i * 26, 38 + i * 30).toFixed(0) + '%';
-        d.style.setProperty('--w', rand(3, 5.5).toFixed(1) + 'px');
-        d.style.setProperty('--len', rand(18, 46).toFixed(0) + 'px');
-        d.style.setProperty('--dur', rand(5.5, 9).toFixed(1) + 's');
-        d.style.setProperty('--delay', rand(0, 5).toFixed(1) + 's');
-        s.appendChild(d);
-      }
-    }
     wrap.appendChild(s);
   });
+  const mark = document.createElement('span');   // sits exactly on the text baseline
+  mark.className = 'hm-bl';
+  wrap.appendChild(mark);
   return wrap;
+}
+
+// ---------- blood ----------
+//  static layer : dark clots and streaks on the steel letters (clipped to the glyphs) + spatter
+//  live drips   : swell into a heavy bead, run down with a stop-start crawl, thin out, and
+//                 often let a droplet fall off the end (it accelerates and stretches)
+//  sources      : the bleeding letters of ESCAPE / DARKNESS and the two blades of the sword
+function startBlood(wrap, canvas, wordEls, swordEl) {
+  const g = canvas.getContext('2d');
+  const low = getGfx() === 'low';
+  const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let W = 1, H = 1, S = 100, dpr = 1;
+  let words = [], letters = [], sources = [], drips = [], drops = [], layer = null;
+  let raf = 0, last = performance.now(), dead = false, resizeTimer = 0;
+
+  const makeCtx = () => {
+    const c = document.createElement('canvas');
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return x;
+  };
+
+  // ----- static layer -----
+  function streak(x, L, top) {
+    const { fs, capH } = L.word;
+    const bright = Math.random() < 0.45;
+    const lw = fs * rand(0.008, 0.03);
+    const px = L.x0 + L.w * rand(0.04, 0.96);
+    const len = capH * (0.1 + 0.85 * Math.pow(Math.random(), 2.0));
+    const y0 = top - 2;
+    const gr = x.createLinearGradient(0, y0, 0, y0 + len);
+    if (bright) { gr.addColorStop(0, 'rgba(110,6,12,.85)'); gr.addColorStop(1, 'rgba(150,12,20,0)'); }
+    else { gr.addColorStop(0, 'rgba(26,0,3,.92)'); gr.addColorStop(0.55, 'rgba(60,2,6,.7)'); gr.addColorStop(1, 'rgba(80,4,8,0)'); }
+    const lean = rand(-1, 1);
+    x.lineCap = 'round'; x.strokeStyle = gr; x.lineWidth = lw;
+    x.beginPath(); x.moveTo(px, y0); x.lineTo(px + lean, y0 + len); x.stroke();
+    const hg = x.createLinearGradient(0, y0, 0, y0 + len);       // wet highlight on the streak
+    hg.addColorStop(0, 'rgba(255,215,205,.4)'); hg.addColorStop(1, 'rgba(255,215,205,0)');
+    x.strokeStyle = hg; x.lineWidth = Math.max(0.6, lw * 0.28);
+    x.beginPath(); x.moveTo(px - lw * 0.22, y0 + len * 0.05); x.lineTo(px - lw * 0.22 + lean * 0.8, y0 + len * 0.8); x.stroke();
+    if (len > capH * 0.25 && Math.random() < 0.55) {              // heavy bead where it stopped
+      const by = y0 + len * 0.86;
+      x.fillStyle = 'rgba(50,2,5,.8)';
+      x.beginPath(); x.ellipse(px + lean * 0.85, by, lw * 0.8, lw * 1.05, 0, 0, 6.283); x.fill();
+      x.fillStyle = 'rgba(255,215,205,.55)';
+      x.beginPath(); x.arc(px + lean * 0.85 - lw * 0.22, by - lw * 0.3, Math.max(0.5, lw * 0.2), 0, 6.283); x.fill();
+    }
+  }
+
+  function splatter(x, word) {
+    const nC = low ? 2 : 3, n = low ? 10 : 30;
+    const top = word.baseline - word.capH;
+    const centers = [];
+    for (let i = 0; i < nC; i++) centers.push({ x: rand(word.x0, word.x1), y: rand(top, word.baseline), a: rand(0, 6.283) });
+    for (let i = 0; i < n; i++) {
+      const c = centers[i % nC];
+      const dist = word.fs * 0.9 * Math.pow(Math.random(), 1.6);
+      const ang = c.a + rand(-1.2, 1.2);
+      const px = c.x + Math.cos(ang) * dist, py = c.y + Math.sin(ang) * dist * 0.7;
+      if (px < 2 || px > W - 2 || py < 1 || py > H - 2) continue;
+      const r = Math.max(0.5, word.fs * 0.022 * (1 - dist / word.fs) * rand(0.5, 1.2));
+      x.save(); x.translate(px, py); x.rotate(ang);
+      x.fillStyle = 'rgba(80,3,8,.95)';
+      x.beginPath(); x.ellipse(0, 0, r * rand(1.2, 2.2), r, 0, 0, 6.283); x.fill();
+      x.fillStyle = 'rgba(255,215,205,.6)';
+      x.beginPath(); x.arc(-r * 0.3, -r * 0.35, r * 0.28, 0, 6.283); x.fill();
+      x.restore();
+    }
+  }
+
+  function buildLayer() {
+    const mx = makeCtx(), sx = makeCtx();
+    mx.textBaseline = 'alphabetic'; mx.fillStyle = '#000';
+    letters.forEach((L) => { mx.font = L.word.font; mx.fillText(L.ch, L.x0, L.word.baseline); });
+    letters.forEach((L) => {
+      const { baseline, capH, fs } = L.word, top = baseline - capH;
+      const cg = sx.createLinearGradient(0, top - 2, 0, top + capH * 0.2);   // dark clot along the top edge
+      cg.addColorStop(0, 'rgba(24,0,3,.75)'); cg.addColorStop(1, 'rgba(24,0,3,0)');
+      sx.fillStyle = cg; sx.fillRect(L.x0 - 2, top - 3, L.w + 4, capH * 0.22);
+      const n = Math.max(4, Math.round(L.w / (fs * (low ? 0.05 : 0.03))));
+      for (let i = 0; i < n; i++) streak(sx, L, top);
+    });
+    sx.save();                                   // keep the streaks only where the letters are
+    sx.setTransform(1, 0, 0, 1, 0, 0);
+    sx.globalCompositeOperation = 'destination-in';
+    sx.drawImage(mx.canvas, 0, 0);
+    sx.restore();
+    words.forEach((w) => splatter(sx, w));       // spatter may land outside the letters
+    return sx.canvas;
+  }
+
+  // ----- drips -----
+  const cxAt = (d, dd) => d.x + Math.sin(dd * 0.06 + d.ph) * d.tw * 0.22 * Math.min(1, dd / (d.f * 0.1));
+
+  function reset(d, first) {
+    const pool = d.src.cands;
+    let c = pool[(Math.random() * pool.length) | 0];
+    for (let k = 0; k < 8; k++) {
+      const t = pool[(Math.random() * pool.length) | 0];
+      if (!drips.some((o) => o !== d && o.src === d.src && Math.abs(o.x - t.x) < d.src.fs * 0.07)) { c = t; break; }
+    }
+    const f = d.src.fs;
+    d.f = f; d.x = c.x; d.y0 = c.y;
+    d.tw = f * rand(0.017, 0.03);          // trail width
+    d.r = d.tw * rand(1.5, 2.1);           // bead radius
+    d.maxLen = f * rand(0.25, 0.85);
+    d.vmax = f * rand(0.3, 0.55);
+    d.swell = rand(3, 7);
+    d.ph = rand(0, 6.283);
+    d.state = 'wait'; d.t = first ? rand(0, 5) : rand(0.5, 4);
+    d.len = 0; d.rr = 0; d.alpha = 1; d.rest = rand(4, 9);
+    if (reduce) { d.state = 'rest'; d.len = d.maxLen * rand(0.5, 1); d.rr = d.r * 0.8; d.rest = 1e9; }
+  }
+
+  function step(d, dt) {
+    switch (d.state) {
+      case 'wait': d.t -= dt; if (d.t <= 0) { d.state = 'swell'; d.t = 0; } break;
+      case 'swell': {
+        d.t += dt;
+        const k = Math.min(1, d.t / d.swell), e = smooth(k);
+        d.rr = d.r * (0.3 + 0.7 * e);
+        d.len = d.rr * 1.25 * (1.2 + 0.5 * e);
+        if (k >= 1) { d.state = 'run'; d.t = 0; }
+        break;
+      }
+      case 'run': {
+        d.t += dt;
+        const rem = d.maxLen - d.len;
+        if (rem <= 0.8) {
+          d.state = 'rest';
+          if (!reduce && Math.random() < 0.7) {          // a droplet breaks off the bead and falls
+            const dd = d.len - d.rr * 1.25;
+            drops.push({ x: cxAt(d, dd), y: d.y0 + dd, v: d.f * 0.4, r: d.rr * 0.85, f: d.f });
+            d.rr = d.r * 0.45;
+          }
+          break;
+        }
+        const f = rem / d.maxLen;
+        const stick = 0.5 + 0.5 * Math.pow(Math.sin(d.t * 2.3 + d.ph), 2);
+        const ramp = Math.min(1, d.t / 0.9);
+        d.len += (3 + (d.vmax - 3) * Math.pow(f, 0.6) * stick) * ramp * dt;
+        d.rr = d.r * (0.62 + 0.38 * f);
+        break;
+      }
+      case 'rest': d.rest -= dt; if (d.rest <= 0) d.state = 'fade'; break;
+      case 'fade': d.alpha -= dt / 3.5; if (d.alpha <= 0) reset(d, false); break;
+    }
+  }
+
+  function drawDrip(d) {
+    if (d.state === 'wait') return;
+    const f = d.f, y0 = d.y0 - 1.5;
+    const len = d.len, rr = d.rr, ry = rr * 1.25, cyb = len - ry;
+    const pts = [];
+    for (let s = 0; ; s += 1.6) {
+      const dd = Math.min(s, len);
+      let trail = d.tw * 0.5 * (1 - 0.3 * Math.min(1, dd / d.maxLen)) * (1 + 1.1 * Math.exp(-dd / (f * 0.03)));
+      trail *= 1 + 0.18 * Math.sin(dd * 0.09 + d.ph * 2);                    // clots in the trail
+      trail *= smooth((len - dd) / (rr * 0.6));
+      let b;
+      if (dd >= cyb) { const q = (dd - cyb) / ry; b = rr * Math.sqrt(Math.max(0, 1 - q * q)); }
+      else b = rr * smooth((dd - (cyb - 2.8 * ry)) / (2.8 * ry));
+      pts.push(cxAt(d, dd), y0 + dd, Math.max(trail, b));
+      if (dd >= len) break;
+    }
+    const n = pts.length / 3;
+    const poly = (scale, shift) => {
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const h = pts[i * 3 + 2], x = pts[i * 3] + h * shift - h * scale, y = pts[i * 3 + 1];
+        if (i) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      for (let i = n - 1; i >= 0; i--) { const h = pts[i * 3 + 2]; g.lineTo(pts[i * 3] + h * shift + h * scale, pts[i * 3 + 1]); }
+      g.closePath();
+    };
+    g.globalAlpha = d.alpha;
+    if (!low) {
+      g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = f * 0.035;
+      g.shadowOffsetX = f * 0.008; g.shadowOffsetY = f * 0.012;
+    }
+    g.fillStyle = '#2b0306'; poly(1, 0); g.fill();                        // dark edge
+    g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetX = 0; g.shadowOffsetY = 0;
+    g.fillStyle = '#6a0910'; poly(0.82, -0.06); g.fill();                 // body
+    g.fillStyle = 'rgba(150,16,24,.85)'; poly(0.5, -0.3); g.fill();       // lit side
+    g.fillStyle = 'rgba(255,225,215,.6)'; poly(0.15, -0.52); g.fill();    // wet highlight
+    g.fillStyle = 'rgba(170,24,30,.25)'; poly(0.12, 0.76); g.fill();      // reflected light
+    if (len > ry * 1.4) {
+      const hx = pts[(n - 1) * 3], hy = y0 + cyb;
+      g.fillStyle = 'rgba(255,235,228,.9)';
+      g.beginPath(); g.ellipse(hx - rr * 0.38, hy - ry * 0.18, Math.max(0.5, rr * 0.2), Math.max(0.7, ry * 0.3), 0, 0, 6.283); g.fill();
+      g.fillStyle = 'rgba(255,210,200,.4)';
+      g.beginPath(); g.arc(hx + rr * 0.34, hy + ry * 0.32, Math.max(0.4, rr * 0.1), 0, 6.283); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+
+  function drawDrop(o) {
+    const fade = Math.max(0, Math.min(1, (H - o.y) / (o.f * 0.4)));
+    const ry = o.r * (1.35 + Math.min(1.3, o.v / (o.f * 9)));       // stretches as it speeds up
+    g.globalAlpha = fade;
+    g.fillStyle = '#2b0306'; g.beginPath(); g.ellipse(o.x, o.y, o.r, ry, 0, 0, 6.283); g.fill();
+    g.fillStyle = '#6a0910'; g.beginPath(); g.ellipse(o.x - o.r * 0.08, o.y - ry * 0.05, o.r * 0.8, ry * 0.85, 0, 0, 6.283); g.fill();
+    g.fillStyle = 'rgba(150,16,24,.85)'; g.beginPath(); g.ellipse(o.x - o.r * 0.3, o.y - ry * 0.12, o.r * 0.42, ry * 0.55, 0, 0, 6.283); g.fill();
+    g.fillStyle = 'rgba(255,232,224,.9)'; g.beginPath(); g.ellipse(o.x - o.r * 0.38, o.y - ry * 0.35, Math.max(0.4, o.r * 0.18), Math.max(0.6, ry * 0.2), 0, 0, 6.283); g.fill();
+    g.globalAlpha = 1;
+  }
+
+  function draw(dt) {
+    g.clearRect(0, 0, W, H);
+    if (layer) g.drawImage(layer, 0, 0, W, H);
+    for (const d of drips) { step(d, dt); drawDrip(d); }
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const o = drops[i];
+      o.v += o.f * 7 * dt; o.y += o.v * dt;
+      if (o.y > H + 10) { drops.splice(i, 1); continue; }
+      drawDrop(o);
+    }
+  }
+
+  function frame(now) {
+    if (dead) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    draw(dt);
+    raf = requestAnimationFrame(frame);
+  }
+
+  // ----- measuring + building -----
+  function scanInk(L, word) {      // where the letter really touches the baseline
+    const pad = 4, cw = Math.ceil(L.w + pad * 2), ch = Math.ceil(word.fs * 1.4), by = Math.ceil(word.fs * 1.1);
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const x = c.getContext('2d');
+    x.font = word.font; x.textBaseline = 'alphabetic'; x.fillStyle = '#000';
+    x.fillText(L.ch, pad, by);
+    let data;
+    try { data = x.getImageData(0, by - 3, cw, 3).data; } catch (e) { return []; }
+    const out = [];
+    for (let i = 2 + pad; i < cw - pad - 2; i++) {
+      let hit = false;
+      for (let row = 0; row < 3; row++) if (data[(row * cw + i) * 4 + 3] > 110) hit = true;
+      if (hit) out.push(L.x0 + (i - pad));
+    }
+    return out;
+  }
+
+  function rebuild() {
+    const wr = wrap.getBoundingClientRect();
+    const last = wordEls[wordEls.length - 1];
+    S = parseFloat(getComputedStyle(last.el).fontSize) || 100;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(1, Math.round(wrap.clientWidth));
+    H = Math.max(1, Math.round(wrap.clientHeight + S * 1.05));   // room under everything for drips and falling drops
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    words = []; letters = []; sources = [];
+    wordEls.forEach((w) => {
+      const cs = getComputedStyle(w.el), fs = parseFloat(cs.fontSize) || 60;
+      const mk = w.el.querySelector('.hm-bl'), r = w.el.getBoundingClientRect();
+      const font = `${cs.fontWeight} ${fs}px ${cs.fontFamily}`;
+      const m = document.createElement('canvas').getContext('2d'); m.font = font;
+      const word = {
+        fs, font, x0: 1e9, x1: 0,
+        baseline: mk ? mk.getBoundingClientRect().bottom - wr.top : r.top - wr.top + r.height * 0.8,
+        capH: m.measureText('H').actualBoundingBoxAscent || fs * 0.7,
+      };
+      words.push(word);
+      w.el.querySelectorAll('.hm-red').forEach((el) => {
+        const lr = el.getBoundingClientRect();
+        const L = { ch: el.textContent, x0: lr.left - wr.left, w: lr.width, word };
+        letters.push(L);
+        word.x0 = Math.min(word.x0, L.x0); word.x1 = Math.max(word.x1, L.x0 + L.w);
+        if (w.bleed.includes(L.ch)) {
+          let xs = scanInk(L, word);
+          if (!xs.length) xs = [L.x0 + L.w * 0.3, L.x0 + L.w * 0.5, L.x0 + L.w * 0.7];
+          sources.push({
+            cands: xs.map((x) => ({ x, y: word.baseline })), fs: fs * w.k,
+            n: L.ch === 'C' ? 3 : (Math.random() < 0.5 ? 2 : 1),       // the C bleeds the most
+          });
+        }
+      });
+    });
+
+    // blood running off the two blades of the sword
+    const svg = swordEl && swordEl.querySelector('svg');
+    if (svg) {
+      const sr = svg.getBoundingClientRect(), sc = sr.width / 600;
+      const ox = sr.left - wr.left, oy = sr.top - wr.top;
+      const left = [], right = [];
+      for (let x = 40; x <= 255; x += 4) left.push({ x: ox + x * sc, y: oy + (23 + 3 * (x - 10) / 266) * sc });
+      for (let x = 345; x <= 560; x += 4) right.push({ x: ox + x * sc, y: oy + (23 + 3 * (590 - x) / 266) * sc });
+      sources.push({ cands: left, fs: S * 0.75, n: 2 }, { cands: right, fs: S * 0.75, n: 2 });
+    }
+
+    layer = buildLayer();
+    drips = []; drops = [];
+    sources.forEach((src) => {
+      for (let i = 0; i < src.n; i++) { const d = { src }; drips.push(d); reset(d, true); }
+    });
+    if (reduce) draw(0);
+  }
+
+  rebuild();
+  if (document.fonts && document.fonts.load) {      // the title font arrives late: measure again once it is in
+    Promise.all([document.fonts.load('900 100px "Cinzel Decorative"'), document.fonts.ready])
+      .then(() => { if (!dead) rebuild(); }).catch(() => {});
+  }
+  const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (!dead) rebuild(); }, 150); };
+  window.addEventListener('resize', onResize);
+  if (!reduce) raf = requestAnimationFrame(frame);
+  return () => { dead = true; cancelAnimationFrame(raf); clearTimeout(resizeTimer); window.removeEventListener('resize', onResize); };
 }
 
 // ---------- animated background: fog, embers, a dead train ----------
@@ -329,6 +665,7 @@ export function createHome({ onPlay = null } = {}) {
 
   const root = document.createElement('div');
   root.className = 'hm-root';
+  root.insertAdjacentHTML('afterbegin', ROUGH_SVG);
 
   const canvas = document.createElement('canvas');
   canvas.className = 'hm-canvas';
@@ -338,28 +675,46 @@ export function createHome({ onPlay = null } = {}) {
   const stage = document.createElement('div');
   stage.className = 'hm-stage';
 
+  // ----- title + sword (the blood canvas sits over both) -----
+  const titleWrap = document.createElement('div');
+  titleWrap.className = 'hm-titlewrap';
   const title = document.createElement('div');
   title.className = 'hm-title';
-  const top = document.createElement('div');
-  top.className = 'hm-top hm-red';
-  top.textContent = TITLE_TOP;
+  const top = buildWord(TITLE_TOP, 'hm-top');
   const mid = document.createElement('div');
   mid.className = 'hm-mid';
   mid.textContent = TITLE_MID;
-  const main = buildMainWord();
-  const pool = document.createElement('div');
-  pool.className = 'hm-pool';
-  main.appendChild(pool);
+  const main = buildWord(TITLE_MAIN, 'hm-main');
   title.append(top, mid, main);
 
   const sword = document.createElement('div');
   sword.innerHTML = swordSVG();
   sword.style.display = 'flex';
 
+  const bloodCanvas = document.createElement('canvas');
+  bloodCanvas.className = 'hm-blood';
+  titleWrap.append(title, sword, bloodCanvas);
+
+  // ----- tagline -----
   const tag = document.createElement('div');
   tag.className = 'hm-tag';
   tag.textContent = TAGLINE;
 
+  // ----- endings found -----
+  const ends = document.createElement('div');
+  ends.className = 'hm-ends';
+  const found = getEndings();
+  const count = [1, 2, 3].filter((n) => found.includes(n)).length;
+  const endsLabel = document.createElement('span');
+  endsLabel.textContent = `Endings ${count} / 3`;
+  ends.append(endsLabel);
+  [1, 2, 3].forEach((n) => {
+    const d = document.createElement('i');
+    if (found.includes(n)) d.className = 'on';
+    ends.append(d);
+  });
+
+  // ----- menu -----
   const menu = document.createElement('div');
   menu.className = 'hm-menu';
   const playBtn = document.createElement('button');
@@ -368,7 +723,7 @@ export function createHome({ onPlay = null } = {}) {
   const fsBtn = document.createElement('button');
   fsBtn.className = 'hm-btn';
   fsBtn.textContent = 'Fullscreen';
-    const gfxBtn = document.createElement('button');
+  const gfxBtn = document.createElement('button');
   gfxBtn.className = 'hm-btn';
   const GFX_ORDER = ['auto', 'low', 'medium', 'high'];
   const gfxLabel = () => `Graphics: ${getGfx() || 'auto'}`;
@@ -385,7 +740,7 @@ export function createHome({ onPlay = null } = {}) {
   });
   menu.append(playBtn, gfxBtn, fsBtn);
 
-  stage.append(title, sword, tag, menu);
+  stage.append(titleWrap, tag, ends, menu);
 
   const foot = document.createElement('div');
   foot.className = 'hm-foot';
@@ -399,6 +754,11 @@ export function createHome({ onPlay = null } = {}) {
   document.body.appendChild(root);
 
   const stopBg = startBackground(canvas);
+  const stopBlood = startBlood(
+    titleWrap, bloodCanvas,
+    [{ el: top, bleed: DRIP_TOP, k: 1.3 }, { el: main, bleed: DRIP_MAIN, k: 1 }],
+    sword
+  );
   let gone = false;
 
   const goFullscreen = () => enterFullscreen();
@@ -407,7 +767,7 @@ export function createHome({ onPlay = null } = {}) {
     if (gone) return;
     gone = true;
     root.classList.add('hm-out');
-    setTimeout(() => { stopBg(); root.remove(); style.remove(); }, 1000);
+    setTimeout(() => { stopBg(); stopBlood(); root.remove(); style.remove(); }, 1000);
   }
 
   playBtn.addEventListener('click', () => {
