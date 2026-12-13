@@ -1351,7 +1351,7 @@ const canGo = (s) => hasNeighbor(s) && doorOpen[s] > 0.9;
 // small label showing which compartment you are in
 const hud = document.createElement('div');
 hud.style.cssText =
-  'position:fixed;top:12px;left:0;right:0;text-align:center;' +
+  'position:fixed;top:58px;left:0;right:0;text-align:center;' +
   'color:rgba(255,255,255,.45);font:14px system-ui,sans-serif;pointer-events:none';
 document.body.appendChild(hud);
 function updateHud() {
@@ -1530,6 +1530,8 @@ function updateFlicker(t, dt) {
 // ---------- Torch ----------
 const torchBtn = document.querySelector('#controls [data-action="torch"]');
 let torchOn = false;
+let torchJamUntil = 0;           // the torch will not turn on until this game time
+const scareLog = [];             // when the last jumpscares happened
 let torchLevel = 0;
 if (torchBtn) torchBtn.style.display = 'none'; // appears when you pick up the torch
 
@@ -1551,11 +1553,11 @@ document.body.appendChild(batteryEl);
 
 function toggleTorch() {
   if (!hasTorch || batterySeconds <= 0) return;
+  if (gameTime < torchJamUntil) { clickSound(); toast('The torch is dead'); return; }
   torchOn = !torchOn;
   if (torchBtn) torchBtn.classList.toggle('on', torchOn);
   clickSound();
 }
-
 function updateTorch(dt, t) {
   // docked in the port: charges only if the port has power (1% every 5 s, up to 100%)
   if (torchDocked && portPowered && batterySeconds < MAX_BATTERY_SECONDS) {
@@ -1645,7 +1647,7 @@ const resources = createResources({ compartment, trainCars: TRAIN_CARS, startCar
 const items = resources.list;
 
 // ---------- The candle: lit with the lighter ----------
-const CANDLE_WAX_SECONDS = 60;   // how long the flame can burn in total (only while it is lit)
+const CANDLE_WAX_SECONDS = 48;   // how long the flame can burn in total (only while it is lit)
 let candleWax = CANDLE_WAX_SECONDS;
 // one light, made now and moved around, so the game's lights never change in number (no shader recompile)
 const candleLight = new THREE.PointLight(0xffa860, 0, 7, 2);
@@ -1934,13 +1936,20 @@ function jumpSound() {
   swordClang(0.7);
 }
 
+const SCARE_WINDOW = 90;   // seconds
+const SCARE_LIMIT = 3;     // after this many scares in that time, it changes
+
 function jumpscare() {
+  const recent = scareLog.filter((ts) => gameTime - ts < SCARE_WINDOW).length;
+  if (recent >= SCARE_LIMIT) { escalatedScare(); return; }   // they are getting used to it
+
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);                    // where you look
   const x = Math.max(-1.0, Math.min(1.0, playerX + fx * 3));
   const z = Math.max(-11.6, Math.min(11.6, playerZ + fz * 3));
   const d = Math.hypot(x - playerX, z - playerZ);
   if (d < 2.3 || d > 3.6) { stalk.timer = 1.5; return; }             // no room in front of you: try again soon
 
+  scareLog.push(gameTime);
   darkness.attachTo(compartment);
   darkness.group.position.set(x, 0, z);
   darkness.group.rotation.y = Math.atan2(playerX - x, playerZ - z); // it faces you
@@ -1951,6 +1960,25 @@ function jumpscare() {
   shake = 0.6;
   stalk.active = true;
   stalk.shown = 0.7;                                                 // then it vanishes
+}
+
+// the player got used to the jumpscare: the torch dies, then it really comes for them
+function escalatedScare() {
+  scareLog.length = 0;                                  // the cycle starts again after this
+  stalk.timer = 20 + Math.random() * 10;
+  torchOn = false;
+  if (torchBtn) torchBtn.classList.remove('on');
+  torchJamUntil = gameTime + 4.5;                       // the torch will not turn on
+  silence(3.5);
+  lightsOutSound();
+  shake = 0.25;
+  setTimeout(() => {
+    if (playerCaught || chase.on || fa.phase !== 'idle' || kill.on) return;
+    laughSound(Math.random() < 0.5 ? -0.7 : 0.7, 0.28);
+    // from behind, or from a side (side attacks start closer, because the aisle is narrow)
+    if (Math.random() < 0.5) startChase(0, 0.85);
+    else startChase(Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2, 0.35);
+  }, 1300);
 }
 
 // ---------- Warning: you walk one way without looking around ----------
@@ -2303,6 +2331,47 @@ function knockSound(pan, vol = 0.5) {
   }
 }
 
+// the Darkness has no mouth: its "laugh" is its swords ringing together in a mocking rhythm, over a hollow breath
+function laughSound(pan = 0, vol = 0.2) {
+  if (!audioCtx || !hissBuffer) return;
+  const now = audioCtx.currentTime;
+  const out = pannedOut(pan);
+  const n = 6 + Math.floor(Math.random() * 3);
+  silence(n * 0.2 + 0.8);                          // the train goes quiet so you hear it
+  let at = 0;
+  const base = 560 + Math.random() * 120;
+
+  for (let i = 0; i < n; i++) {
+    const f = base * (1 - i * 0.04);               // each ring a little lower, like a sinking laugh
+    [1, 2.76, 5.4].forEach((m, k) => {             // metal overtones, same family as swordClang
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f * m;
+      g.gain.setValueAtTime((vol * 0.35) / (k + 1), now + at);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.5 / (k + 1) + 0.1);
+      osc.connect(g).connect(out);
+      osc.start(now + at);
+      osc.stop(now + at + 0.7);
+    });
+
+    const br = audioCtx.createBufferSource();      // a hollow breath under each ring
+    br.buffer = hissBuffer;
+    const lp = audioCtx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 700;
+    const bg = audioCtx.createGain();
+    bg.gain.setValueAtTime(0.0001, now + at);
+    bg.gain.exponentialRampToValueAtTime(vol * 0.5, now + at + 0.05);
+    bg.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.22);
+    br.connect(lp).connect(bg).connect(out);
+    br.start(now + at);
+    br.stop(now + at + 0.25);
+
+    at += 0.17 + Math.random() * 0.12;             // uneven timing, so it feels alive and not a metronome
+  }
+}
+
 function updateAmbience(dt) {
   const target = gameTime < duckUntil ? 0.04 : 1;
   soundDuck += (target - soundDuck) * Math.min(1, dt * (target < soundDuck ? 8 : 1.5));   // falls fast, returns slowly
@@ -2534,34 +2603,68 @@ function updateBlackout(dt) {
   }
 }
 
-// ---------- Pale shapes in the windows ----------
 function makeWindowFigureTexture() {
+  const S = 256;
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
+  c.width = S;
+  c.height = S;
   const g = c.getContext('2d');
 
-  const glow = g.createRadialGradient(64, 64, 6, 64, 64, 64);    // a cold glow behind it
-  glow.addColorStop(0, 'rgba(190,210,230,0.45)');
-  glow.addColorStop(1, 'rgba(190,210,230,0)');
-  g.fillStyle = glow;
-  g.fillRect(0, 0, 128, 128);
+  // faint cold mist behind it, so the black shape can be read against the dark glass
+  const mist = g.createRadialGradient(128, 120, 10, 128, 120, 128);
+  mist.addColorStop(0, 'rgba(120,140,160,0.28)');
+  mist.addColorStop(0.6, 'rgba(80,95,110,0.10)');
+  mist.addColorStop(1, 'rgba(80,95,110,0)');
+  g.fillStyle = mist;
+  g.fillRect(0, 0, S, S);
 
-  g.fillStyle = 'rgba(205,215,225,0.9)';
-  g.beginPath();                                                   // shoulders
-  g.ellipse(64, 128, 52, 34, 0, Math.PI, 0);
-  g.fill();
-  g.beginPath();                                                   // the hood
-  g.moveTo(38, 96);
-  g.quadraticCurveTo(36, 40, 64, 14);
-  g.quadraticCurveTo(92, 40, 90, 96);
+  // the silhouette: tall hood, narrow stretched head, drooping shoulders, pure black
+  g.shadowColor = 'rgba(150,170,190,0.55)';   // thin pale edge light, like a rim in the fog
+  g.shadowBlur = 10;
+  g.fillStyle = '#000';
+  g.beginPath();
+  g.moveTo(128, 6);                                   // peak of the hood
+  g.bezierCurveTo(158, 30, 166, 70, 160, 104);        // right side of the head
+  g.bezierCurveTo(158, 124, 176, 132, 214, 150);      // right shoulder
+  g.bezierCurveTo(236, 170, 244, 220, 250, 256);      // right robe
+  g.lineTo(6, 256);
+  g.bezierCurveTo(12, 220, 20, 170, 42, 150);         // left robe and shoulder
+  g.bezierCurveTo(80, 132, 98, 124, 96, 104);
+  g.bezierCurveTo(90, 70, 98, 30, 128, 6);            // left side of the head
   g.closePath();
   g.fill();
 
-  g.fillStyle = '#04060a';                                         // the empty void inside
+  // torn, hanging smoke strands along the edges and the bottom
+  g.shadowBlur = 0;
+  g.strokeStyle = 'rgba(0,0,0,0.9)';
+  g.lineCap = 'round';
+  for (let i = 0; i < 26; i++) {
+    const x = 20 + Math.random() * 216;
+    const y = 150 + Math.random() * 90;
+    g.lineWidth = 2 + Math.random() * 5;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + (Math.random() - 0.5) * 30, y + 20, x + (Math.random() - 0.5) * 24, y + 40 + Math.random() * 30);
+    g.stroke();
+  }
+
+  // the face: a deep void, slightly paler hood-edge around it so it looks hollow
+  g.fillStyle = 'rgba(70,82,95,0.35)';
   g.beginPath();
-  g.ellipse(64, 64, 17, 26, 0, 0, Math.PI * 2);
+  g.ellipse(128, 82, 26, 40, 0, 0, Math.PI * 2);
   g.fill();
+  g.fillStyle = '#000';
+  g.beginPath();
+  g.ellipse(128, 84, 21, 35, 0, 0, Math.PI * 2);
+  g.fill();
+
+  // the bottom dissolves into the dark (no hard cut)
+  g.globalCompositeOperation = 'destination-out';
+  const fade = g.createLinearGradient(0, 170, 0, 256);
+  fade.addColorStop(0, 'rgba(0,0,0,0)');
+  fade.addColorStop(1, 'rgba(0,0,0,0.95)');
+  g.fillStyle = fade;
+  g.fillRect(0, 170, S, 86);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -2576,7 +2679,7 @@ winFig.visible = false;
 winFig.renderOrder = 5;
 compartment.add(winFig);
 
-const win = { on: false, t: 0, hold: 1.5, timer: 20, side: 1, z: 0 };
+const win = { on: false, t: 0, hold: 1.5, timer: 20, x: 0, y: 1.6, z: 0 };
 
 function updateWindowFigure(dt) {
   const busy = fa.phase !== 'idle' || playerCaught || chase.on || kill.on || huntActive() || dark.phase !== 'idle' ||
@@ -2586,30 +2689,53 @@ function updateWindowFigure(dt) {
   if (!win.on) {
     win.timer -= dt;
     if (win.timer > 0) return;
-    // pick a window near you, but not right next to you
-    const list = WINDOW_Z.filter((z) => Math.abs(z - playerZ) > 1.5 && Math.abs(z - playerZ) < 8 && (z < 0.85 || z > 2.15));
-    if (!list.length) { win.timer = 3; return; }
-    win.z = list[Math.floor(Math.random() * list.length)];
-    win.side = Math.random() < 0.5 ? -1 : 1;
+
+    // every spot where it can show: windows, end sliding doors, side doors
+    const spots = [];
+    for (const z of WINDOW_Z) {
+      if (Math.abs(z - playerZ) > 1.5 && Math.abs(z - playerZ) < 8 && (z < 0.85 || z > 2.15)) {
+        for (const s of SIDES) spots.push({ x: s * 1.97, y: 1.6, z, ry: -s * Math.PI / 2, sx: 0.8, sy: 0.8 });
+      }
+    }
+    for (const e of SIDES) {                                   // end sliding doors (closed only)
+      const gone = doorBroken && carIndex === 0 && e === -1;
+      if (!gone && doorOpen[e] < 0.05 && Math.abs(e * 12.45 - playerZ) > 3) {
+        spots.push({ x: 0, y: 1.15, z: e * 12.45, ry: e > 0 ? Math.PI : 0, sx: 0.8, sy: 1.9 });
+      }
+    }
+    if (sideOpen < 0.05) {                                     // side passenger doors (closed only)
+      for (const s of SIDES) {
+        const b = brokenGlass[carIndex];
+        if (b && b.has(`side:${s}:${SIDE_DOOR_Z}`)) continue;  // a broken door has no glass
+        if (Math.abs(SIDE_DOOR_Z - playerZ) > 1.5) {
+          spots.push({ x: s * 1.95, y: 1.15, z: SIDE_DOOR_Z, ry: -s * Math.PI / 2, sx: 0.8, sy: 1.9 });
+        }
+      }
+    }
+    if (!spots.length) { win.timer = 3; return; }
+
+    const sp = spots[Math.floor(Math.random() * spots.length)];
+    win.x = sp.x; win.y = sp.y; win.z = sp.z;
     win.t = 0;
     win.hold = 1.4 + Math.random() * 1.0;
     win.on = true;
-    winFig.position.set(win.side * 1.97, 1.6, win.z);
-    winFig.rotation.y = -win.side * Math.PI / 2;      // it faces into the car
+    winFig.position.set(sp.x, sp.y, sp.z);
+    winFig.rotation.y = sp.ry;                                // it faces into the car
+    winFig.scale.set(sp.sx, sp.sy, 1);                        // taller in the doors
     winFig.visible = true;
-    knockSound(win.side * 0.8, 0.25);                  // a faint tap on the glass
+    knockSound(Math.sign(sp.x || 1) * 0.8, 0.25);             // a faint tap on the glass
   }
 
   win.t += dt;
 
   // if you look at it, it is gone. The torch makes it go even faster
-  const seen = lookingAt(win.side * 1.97, 1.6, win.z, 0.93);
+  const seen = lookingAt(win.x, win.y, win.z, 0.93);
   if (seen) win.hold = Math.min(win.hold, win.t + 0.3);
   if (seen && torchOn) win.hold = Math.min(win.hold, win.t + 0.05);
 
-  let vis = Math.min(1, win.t / 0.5);                  // fades in slowly...
+  let vis = Math.min(1, win.t / 0.5);                         // fades in slowly...
   if (win.t > win.hold) vis = Math.max(0, 1 - (win.t - win.hold) / 0.12);   // ...and vanishes suddenly
-  winMat.opacity = vis * (0.8 + 0.1 * Math.sin(gameTime * 30));
+  winMat.opacity = vis * (0.85 + 0.1 * Math.sin(gameTime * 30));
 
   if (win.t > win.hold + 0.12) {
     win.on = false;
@@ -4361,6 +4487,33 @@ const clock = new THREE.Clock();
 const PLAYER_R = 0.25;
 const POLE_R = 0.05;
 
+// ---------- The laugh: only in some games, only at scary moments ----------
+const LAUGH_THIS_GAME = Math.random() < 0.5;   // decided once: half of the games never have it
+const LAUGH_MAX = 4;                           // at most this many in one game
+const laugh = { timer: rand(35, 70), count: 0 };
+
+function updateLaugh(dt) {
+  if (!LAUGH_THIS_GAME || !audioCtx || laugh.count >= LAUGH_MAX) return;
+  if (playerCaught || kill.on || ending.active || ending2.active || ending3.active) return;
+  laugh.timer -= dt;
+  if (laugh.timer > 0) return;
+  laugh.timer = 0.25;                          // keep checking until the moment is right
+
+  const dim = !anyLight();
+  let chance = 0;
+  if (dark.phase === 'dark') chance = 0.9;                              // pitch dark blackout
+  else if (inTunnel && dim) chance = 0.45;                              // in a tunnel with no light
+  else if (huntActive()) chance = 0.4;                                  // near the broken door
+  else if (journey.state === 'running' && journey.eta < 45) chance = 0.3; // the crash is close
+  else if (rescueOn && !rescueArrived && dim) chance = 0.25;            // waiting for help in the dark
+  if (Math.random() > chance) return;
+
+  const side = Math.random() < 0.5 ? -1 : 1;
+  laughSound(side * (0.6 + Math.random() * 0.4), 0.16 + 0.12 * rescueProgress());
+  laugh.count++;
+  laugh.timer = rand(45, 90) * (1 - 0.4 * rescueProgress());
+}
+
 function animate() {
   requestAnimationFrame(animate);
 
@@ -4474,6 +4627,7 @@ function animate() {
   updateGripWatch(dt);
   updateGhostSounds(dt);
   updateAmbience(dt);
+  updateLaugh(dt);
   updateAnnouncements(dt);
   updateBlackout(dt);
   updateWindowFigure(dt);
