@@ -20,7 +20,7 @@ export function createJourney({
   slowSpeed = 6,          // the slow-down lever brings the train down to this, not lower
   accel = 2,            // m/s gained every second: throttle lever
   slowDecel = 1.8/KMH,          // m/s lost every second: slow-down lever        // m/s lost every second: brake lever (it can stop the train)
-  deadEndSeconds = 288,   // 4 min 48 s at the starting speed
+  deadEndSeconds = 143,
   byDistance = true,      // true: faster = less time, slower = more time, stopped = paused. false: a plain countdown
   onCrash = () => {},     // the train hits the dead end
   onSaved = () => {},     // the signal was passed in time

@@ -9,6 +9,7 @@ import { createEnding } from './ending.js';
 import { createEnding3 } from './ending3.js';
 import { skinHud } from './hud.js';
 import { createGuide } from './guide.js';
+import { createKills } from './kills.js';
 
 import { createEnding2 } from './ending2.js';
 
@@ -519,6 +520,7 @@ const journey = createJourney({
   startSpeed: TRAIN_SPEED,
   deadEndSeconds: 143,  // 4 min 48 s at the starting speed (use 20 to test the crash quickly)
   byDistance: false,     // true: faster = less time, slower = more time. false: a plain countdown
+  onSaved: () => { signalPassedAt = gameTime; },
   onWarning: (s) => {
     toast(`Dead end in ${s} seconds!`);
     if (audioCtx) horn();
@@ -939,11 +941,11 @@ function onControl(id, on) {
     if (id === 'slow' && on && slowLeverFails && !slowBroken) setTimeout(breakSlowLever, 1800);
   }
 
-  if (id === 'signal') {
+    if (id === 'signal') {
     const r = journey.passSignal();
     if (r === 'sent') {
       setTimeout(() => thudSound(0.5), 300);
-      setTimeout(() => thudSound(0.6), 3500); // the points clunk. The message is the one in the top-left
+      setTimeout(() => thudSound(0.6), 3500);
     } else if (r === 'already') {
       toast('The signal has already been sent');
     }
@@ -1782,17 +1784,20 @@ caughtEl.innerHTML =
 caughtEl.querySelector('button').addEventListener('click', () => location.reload());
 document.body.appendChild(caughtEl);
 
-function caught() {
+// delay = ms until the death screen. quiet = no crash sound and no shake (the kill animation makes its own)
+function caught(delay = 1400, quiet = false) {
   if (playerCaught) return;
   playerCaught = true;
-  shake = 1.5;
-  crashSound();
-  thudSound(1);
+  if (!quiet) {
+    shake = 1.5;
+    crashSound();
+    thudSound(1);
+  }
   setTimeout(() => {
     caughtEl.style.display = 'flex';
     caughtEl.style.pointerEvents = 'auto';
     requestAnimationFrame(() => { caughtEl.style.opacity = '1'; });
-  }, 1400);
+  }, delay);
 }
 
 function updateHunt(dt) {
@@ -1836,7 +1841,7 @@ function updateHunt(dt) {
   huntFlash = 0.4;                                        // a flash of light shows it
   tunnelLight.position.set(hunt.side * 5, 2.2, SIDE_DOOR_Z);
   thudSound(0.3 + 0.1 * hunt.stage);
-  if (hunt.stage >= HUNT_X.length - 1) caught();          // the last stop is inside the aisle
+  if (hunt.stage >= HUNT_X.length - 1) startKill(['guillotine', 'impale', 'lunge']); // the last stop is inside the aisle
 }
 
 // ---------- The stalker: the Darkness shows up in front, behind, left or right of you ----------
@@ -2063,18 +2068,9 @@ function repelChase(gx, gz) {
 function failChase() {
   chase.on = false;
   warnEl.style.display = 'none';
-  kill.on = true;
-  kill.t = 0;
-  kill.n = 0;
-  kill.sx = darkness.group.position.x;
-  kill.sz = darkness.group.position.z;
-  swordClang(0.9);
-  caught();                       // freezes you, shakes the screen, shows the death screen after 1.4 s
+  startKill(['lunge', 'guillotine', 'swallow', 'loom']);
 }
 
-// the sword attack
-const kill = { on: false, t: 0, n: 0, sx: 0, sz: 0, flash: 0 };
-const SLASH_AT = [0.4, 0.65, 0.9];
 
 const killEl = document.createElement('div');
 killEl.style.cssText = 'position:fixed;inset:0;z-index:1500;background:#a00;opacity:0;pointer-events:none';
@@ -2139,33 +2135,57 @@ function footstep(run = false) {
   src.stop(now + 0.08);
 }
 
+const kill = { on: false, flash: 0 };
+
+// two screen layers for the death: the edges close in (void), then everything goes black
+const killVoidEl = document.createElement('div');
+killVoidEl.style.cssText =
+  'position:fixed;inset:0;z-index:1480;pointer-events:none;opacity:0;--c:90%;' +
+  'background:radial-gradient(ellipse at center, rgba(0,0,0,0) var(--c), #000 calc(var(--c) + 25%))';
+const killBlackEl = document.createElement('div');
+killBlackEl.style.cssText = 'position:fixed;inset:0;z-index:1490;pointer-events:none;opacity:0;background:#000';
+document.body.append(killVoidEl, killBlackEl);
+
+const kills = createKills({
+  darkness,
+  getPlayer: () => ({ x: playerX, z: playerZ, yaw, pitch }),
+  setView: (y, p) => { yaw = y; pitch = p; },
+  hooks: {
+    caught: (ms) => caught(ms, true),
+    deathText: (s) => { caughtEl.children[1].textContent = s; },
+    slash: swordSlash,
+    clang: swordClang,
+    scrape: swordScrape,
+    thud: thudSound,
+    whisper: whisperSound,
+    breath: breathSound,
+    silence,
+    shake: (v) => { shake = Math.max(shake, v); },
+    flash: (v) => { kill.flash = Math.max(kill.flash, v); },
+    light: (x, z) => { tunnelLight.position.set(x, 2.2, z); huntFlash = 0.4; },
+    screen: (close, black) => {
+      killVoidEl.style.setProperty('--c', (90 - 115 * close).toFixed(1) + '%');
+      killVoidEl.style.opacity = close > 0.001 ? '1' : '0';
+      killBlackEl.style.opacity = String(black);
+    },
+  },
+});
+
+// starts a kill. kinds = the list it may choose from: 'lunge', 'loom', 'guillotine', 'impale', 'swallow'
+function startKill(kinds) {
+  const g = darkness.group.position;
+  const dx = g.x - playerX;
+  const dz = g.z - playerZ;
+  const len = Math.hypot(dx, dz) || 1;
+  kill.on = true;
+  kills.start(kinds, dx / len, dz / len, len);
+}
+
 function updateKill(dt) {
   killEl.style.opacity = String(Math.max(0, kill.flash));
   kill.flash -= dt * 2.5;
-  if (!kill.on) return;
-  kill.t += dt;
-
-  // it lunges at you from behind
-  const p = Math.min(1, kill.t / 0.4);
-  const gx = kill.sx + (Math.max(-1, Math.min(1, playerX + chase.dx * 0.7)) - kill.sx) * p;
-  const gz = kill.sz + (Math.max(-11.6, Math.min(11.6, playerZ + chase.dz * 0.7)) - kill.sz) * p;
-  darkness.group.position.set(gx, 0, gz);
-  darkness.group.rotation.y = Math.atan2(playerX - gx, playerZ - gz);
-  darkness.group.rotation.z = Math.sin(kill.t * 40) * 0.12;      // it shakes as it swings
-
-  // your view is dragged round to face it
-  let d = Math.atan2(-chase.dx, -chase.dz) - yaw;
-  d = Math.atan2(Math.sin(d), Math.cos(d));
-  yaw += d * Math.min(1, dt * 8);
-
-  // three sword strikes
-  if (kill.n < SLASH_AT.length && kill.t >= SLASH_AT[kill.n]) {
-    kill.n++;
-    swordSlash(0.6);
-    kill.flash = 0.55;
-    shake = 0.8;
-  }
-  if (kill.t > 1.4) { kill.on = false; darkness.group.rotation.z = 0; }
+  kills.update(dt);
+  kill.on = kills.active;
 }
 
 // ---------- Ghost sounds: its swords hit the metal poles and scrape along the car ----------
@@ -2635,21 +2655,11 @@ function repelFront() {
   endFront();
 }
 
+
 function failFront() {
-  const g = darkness.group.position;
-  const len = Math.hypot(g.x - playerX, g.z - playerZ) || 1;
-  chase.dx = (g.x - playerX) / len;      // the direction of the Darkness, the sword kill uses it
-  chase.dz = (g.z - playerZ) / len;
   warnEl.style.display = 'none';
   fa.phase = 'idle';
-  kill.on = true;
-  kill.t = 0;
-  kill.n = 0;
-  kill.sx = g.x;
-  kill.sz = g.z;
-  caughtEl.children[1].textContent = 'It came from the front.';
-  swordClang(0.9);
-  caught();
+  startKill(['loom', 'impale', 'guillotine']);
 }
 
 function updateFront(dt) {
@@ -2739,7 +2749,7 @@ const DOOR_CHANCE = 0.15;   // chance each time a door opens for you (use 1 to t
 function maybeDoorAmbush(s) {
   const busy = fa.phase !== 'idle' || !fa.everTorch || fa.cool > 0 ||
     playerCaught || kill.on || chase.on || huntActive() || dark.phase !== 'idle' || stalk.active || win.on;
-  if (busy || Math.random() > DOOR_CHANCE) return;
+  if (busy || Math.random() > DOOR_CHANCE + 0.25 * rescueProgress()) return;
 
   const usable = hasTorch && batterySeconds > 0;
   const z = s * 11.8;                                     // in the doorway, at the end of your compartment
@@ -3101,8 +3111,19 @@ const ROLL_IN = 150;          // metres the train keeps rolling in the dark befo
 let stationStopAt = null;     // the travel distance where the train will stop, with the platform alongside
 let rescueBraking = false;
 
-// 0 to 1 over the rescue time. The ghost will read this later, to get harder without the player seeing it
-const rescueProgress = () => (rescueOn ? Math.min(1, rescueTime / RESCUE_SECONDS) : 0);
+// ---------- Silent difficulty: it starts getting worse once the signal is sent (the player is never told) ----------
+let signalPassedAt = null;   // game time when the signal was sent (null = not yet)
+const HARD_START = 0.3;      // how bad it is the moment after the signal (0 = normal, 1 = worst)
+const HARD_END = 0.6;        // how bad it slowly becomes (the emergency wait can still push it to 1)
+const HARD_RAMP = 90;        // seconds to go from HARD_START to HARD_END
+
+const hardness = () => {
+  if (signalPassedAt === null) return 0;
+  const k = Math.min(1, (gameTime - signalPassedAt) / HARD_RAMP);
+  return HARD_START + (HARD_END - HARD_START) * k;
+};
+
+const rescueProgress = () => Math.max(hardness(), rescueOn ? Math.min(1, rescueTime / RESCUE_SECONDS) : 0);
 
 // what happens when the call goes through
 // what happens when the call goes through
@@ -4561,6 +4582,10 @@ else if (playerZ < -12.5 && canGo(-1)) switchCar(-1);
     camera.position.y += Math.sin(t * 70) * 0.03 * shake;
     camera.rotation.z += Math.sin(t * 90) * 0.04 * shake;
   }
+
+  camera.position.y += kills.cam.dy;
+  camera.rotation.z += kills.cam.roll;
+  camera.rotation.x += kills.cam.pitch;
 
   updateSound(t, trackT);
   renderer.render(scene, camera);
