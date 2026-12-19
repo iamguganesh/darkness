@@ -3241,7 +3241,7 @@ function dangerLevel() {
   return Math.min(1, d);
 }
 
-function beat(vol) {
+function beatSynth(vol) {
   if (!audioCtx || !hissBuffer) return;
   caption('heartbeat', 0.9);
   const now = audioCtx.currentTime;
@@ -3290,6 +3290,34 @@ function beat(vol) {
     src.start(t0, Math.random() * 0.5, 0.1);
     src.stop(t0 + 0.1);
   });
+}
+
+// ---------- Real heartbeat sound (audio/heartbeat.mp3), the code sound is the backup ----------
+let heartBuf = null;
+let heartLoading = false;
+
+function loadHeartbeat() {
+  if (heartBuf || heartLoading || !audioCtx) return;
+  heartLoading = true;                       // it tries only once, so a missing file does not spam errors
+  fetch('audio/heartbeat.mp3')
+    .then((r) => r.arrayBuffer())
+    .then((data) => audioCtx.decodeAudioData(data))
+    .then((buf) => { heartBuf = buf; })
+    .catch(() => { /* file missing: the code sound is used */ });
+}
+
+function beat(vol) {
+  if (!audioCtx || !hissBuffer) return;
+  caption('heartbeat', 0.9);
+  loadHeartbeat();
+  if (!heartBuf) { beatSynth(vol); return; }
+  const src = audioCtx.createBufferSource();
+  src.buffer = heartBuf;
+  src.playbackRate.value = 1 + 0.5 * heart.danger;   // the faster the pulse, the faster the beat
+  const g = audioCtx.createGain();
+  g.gain.value = Math.min(1, vol * 2);
+  src.connect(g).connect(audioCtx.destination);
+  src.start();
 }
 
 function updateHeart(dt) {
@@ -4913,6 +4941,7 @@ function animate() {
 
   const rawDt = clock.getDelta();
   if (isPortraitPhone()) return; // upright phone: the "turn sideways" screen is showing, game paused
+  if (!gameStarted) return;      // the home screen is showing: the game has not started yet
   joyEl.style.display = isMobile && !opening.active && !ending.active && !ending2.active && !ending3.active ? 'block' : 'none';
     if (opening.active || ending.active || ending2.active || ending3.active) {
     ccBtn.style.display = 'none';
@@ -5147,17 +5176,36 @@ else if (playerZ < -12.5 && canGo(-1)) switchCar(-1);
   adaptQuality(rawDt);
 }
 
-const opening = createOpening({
-  renderer,
-  mergeGeometries,
-  hud,                                          // hides the "Compartment 5 / 8" label during the opening
-  warm: () => renderer.compile(scene, camera),  // compiles the game's shaders while the screen is black
-  skip: new URLSearchParams(location.search).has('skip'), // add ?skip to the URL to jump straight into the game
-});
+// true = Play goes straight into the game. false = Play starts the intro first.
+const FAST_START = true;
+const skipParam = new URLSearchParams(location.search).has('skip');
+let gameStarted = skipParam;   // while false, the game waits behind the home screen
 
-// home screen: the Play button starts the opening (not shown when ?skip is in the URL)
-if (!new URLSearchParams(location.search).has('skip')) {
-  import('./home.js').then(({ createHome }) => createHome({ onPlay: () => opening.start() }));
+// the intro is built only when the player asks for it, so it never covers the game
+let opening = { get active() { return false; }, update() {}, start() {} };
+
+function startGame() {
+  startTrainSound();           // the Play tap lets the browser start the sound
+  try { renderer.compile(scene, camera); } catch (e) { /* compiled on the first frame instead */ }
+  gameStarted = true;
+}
+
+function startIntro() {
+  gameStarted = true;          // the game itself stays paused while the opening runs
+  opening = createOpening({
+    renderer,
+    mergeGeometries,
+    hud,                                          // hides the "Compartment 5 / 8" label during the intro
+    warm: () => renderer.compile(scene, camera),  // compiles the game's shaders while the screen is black
+  });
+  opening.start();
+}
+
+// home screen (not shown when ?skip is in the URL)
+if (!skipParam) {
+  import('./home.js').then(({ createHome }) =>
+    createHome({ onPlay: () => (FAST_START ? startGame() : startIntro()), onIntro: startIntro })
+  );
 }
 
 const ending = createEnding({

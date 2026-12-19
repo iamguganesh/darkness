@@ -102,7 +102,7 @@ const CSS = `
 .hm-ends i.on{background:#c3161f;box-shadow:0 0 8px rgba(230,20,30,.8)}
 
 /* ---------- menu ---------- */
-.hm-menu{display:flex;gap:clamp(10px,2vw,22px);align-items:center;margin-top:clamp(2px,1.4vh,14px)}
+.hm-menu{display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(10px,2vw,22px);align-items:center;margin-top:clamp(2px,1.4vh,14px)}
 .hm-btn{position:relative;cursor:pointer;border:0;background:none;color:inherit;font:inherit;
   padding:clamp(9px,2.1vh,16px) clamp(22px,4vw,44px);letter-spacing:.3em;font-weight:700;
   font-size:clamp(11px,2.6vh,17px);text-transform:uppercase;
@@ -748,7 +748,7 @@ function mountFullscreenPill() {
 }
 
 // ============================================================================
-export function createHome({ onPlay = null } = {}) {
+export function createHome({ onPlay = null, onIntro = null } = {}) {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
@@ -830,7 +830,14 @@ export function createHome({ onPlay = null } = {}) {
     gfxBtn.textContent = gfxLabel();
     setTimeout(() => location.reload(), 250);   // the renderer is built once, so it restarts with the new level
   });
-  menu.append(playBtn, gfxBtn, fsBtn);
+
+  const introBtn = document.createElement('button');
+  introBtn.className = 'hm-btn';
+  introBtn.textContent = 'Watch intro';
+  menu.append(playBtn);
+  if (onIntro) menu.append(introBtn);
+  menu.append(gfxBtn);
+
 
   stage.append(titleWrap, tag, ends, menu);
 
@@ -898,6 +905,15 @@ function remove() {
     if (onPlay) onPlay();      // starts the opening (also inside the tap, so audio can start)
     remove();
   });
+
+    introBtn.addEventListener('click', () => {
+    if (gone) return;
+    goFullscreen();
+    mountFullscreenPill();
+    if (onIntro) onIntro();
+    remove();
+  });
+
   fsBtn.addEventListener('click', goFullscreen);
 
   return { remove, root };
