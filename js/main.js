@@ -30,10 +30,12 @@ function detectQuality() {
     const saved = localStorage.getItem('gfx');
     if (QUALITY_PRESETS[saved]) return saved;
   } catch (e) { /* storage blocked: use the automatic choice */ }
-  if (!isMobile) return 'high';
-  const weak = (navigator.deviceMemory || 4) <= 3 || (navigator.hardwareConcurrency || 4) <= 4;
+  const mem = navigator.deviceMemory || 8;                            // Chrome reports memory in GB (8 = plenty or unknown)
+  if (!isMobile) return mem <= 2 ? 'low' : mem <= 4 ? 'medium' : 'high';   // small laptops and Chromebooks start lower
+  const weak = mem <= 3 || (navigator.hardwareConcurrency || 4) <= 4;
   return weak ? 'low' : 'medium';                                     // phones never start on high
 }
+
 const gfx = detectQuality();
 const Q = QUALITY_PRESETS[gfx];
 let lagMode = false;   // set by adaptQuality when even the lowest resolution is too slow
@@ -2709,31 +2711,49 @@ function crackleSound(seconds = 3, vol = 0.07) {
   }
 }
 
+const annAudio = ANNOUNCEMENTS.map((_, i) => {
+  const a = new Audio(`audio/ann${i}.wav`);
+  a.preload = 'auto';
+  a.volume = 0.9;
+  return a;
+});
+
+function speakFallback(text) {
+  if (!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.pitch = 0.1;
+  u.rate = 0.6;
+  u.volume = 0.8;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+function stopAnnouncementVoice() {
+  for (const a of annAudio) { a.pause(); a.currentTime = 0; }
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+}
+
 function announce(text) {
   chimeSound();
   crackleSound(3.5);
   annEl.textContent = '\u201C' + text + '\u201D';
   annEl.style.display = 'block';
   setTimeout(() => { annEl.style.display = 'none'; }, 5200);
-  if ('speechSynthesis' in window) {
-    setTimeout(() => {
-      if (playerCaught) return;
-      const u = new SpeechSynthesisUtterance(text);
-      u.pitch = 0.1;       // deep
-      u.rate = 0.6;        // slow
-      u.volume = 0.8;
-      speechSynthesis.cancel();
-      speechSynthesis.speak(u);
-      annSpoke = true;
-    }, 1100);
-  }
+  setTimeout(() => {
+    if (playerCaught) return;
+    stopAnnouncementVoice();
+    const a = annAudio[ANNOUNCEMENTS.indexOf(text)];
+    annSpoke = true;
+    if (!a) { speakFallback(text); return; }
+    a.play().catch(() => speakFallback(text));   // if the file is missing, the old voice is used
+  }, 1100);
 }
 
 function updateAnnouncements(dt) {
   const hide = playerCaught || ending.active || ending2.active || ending3.active;
   if (hide) {
     annEl.style.display = 'none';
-    if (annSpoke && 'speechSynthesis' in window) { speechSynthesis.cancel(); annSpoke = false; }
+    if (annSpoke) { stopAnnouncementVoice(); annSpoke = false; }
     return;
   }
   if (!rescueOn || rescueArrived || rescueBraking) return;
