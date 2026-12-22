@@ -1,4 +1,4 @@
-import { horizon, makeRain } from './night.js';
+import { horizon, makeRain } from './night.js?v=5';
 // js/outside.js
 // The world outside the train. It is cut into 96 m segments that slide past on a conveyor.
 // Each segment shows one SCENE (subway, forest, bridge...). A scene brings its own ground, tracks and scenery.

@@ -90,7 +90,7 @@ export function horizon(host, tunnel=false, bridge=false) {
   // Fade down the length of the train so a recycled segment never pops into view.
   mat.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-      outgoingLight = mix(outgoingLight*2.3,vec3(.0015,.0034,.0052),
+      outgoingLight = mix(outgoingLight*1.75,vec3(.0009,.0018,.0027),
         smoothstep(19.,44.,gl_FragCoord.z/gl_FragCoord.w));
       #include <opaque_fragment>`);
   };

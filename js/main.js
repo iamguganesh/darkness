@@ -6,7 +6,7 @@ import { createOpening } from './opening.js';
 import { createDarkness } from './darkness.js?v=4';
 import { createResources, phoneDef } from './resources.js';
 import { createJourney } from './journey.js';
-import { createOutside } from './outside.js?v=4';
+import { createOutside } from './outside.js?v=5';
 import { createEnding } from './ending.js';
 import { createEnding3 } from './ending3.js';
 import { skinHud } from './hud.js';
@@ -76,15 +76,15 @@ let pixelRatio = MAX_PIXEL_RATIO;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
-scene.fog = new THREE.Fog(0x050b10, 3, 18); // far things vanish into darkness
+scene.fog = new THREE.Fog(0x030609, 3, 18); // far things vanish into darkness
 
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 60);
 camera.position.set(0, 1.6, 0);
 camera.rotation.order = 'YXZ';
 
 // ---------- Lights (the count stays fixed, so no shader recompiles) ----------
-const AMBIENT_BASE = 0.8;
-const GLOW_BASE = 10;
+const AMBIENT_BASE = 0.6;
+const GLOW_BASE = 7.5;
 const ambient = new THREE.AmbientLight(0x667788, AMBIENT_BASE);
 scene.add(ambient);
 
@@ -1569,8 +1569,8 @@ function updateFlicker(t, dt) {
   const flick = baseLevel * dip;
 
   const level = (flick + (1 - flick) * carMix) * (1 - blackout); // lights on: steady, no flicker. Blackout: dark
-  lampLevel.value = level;
-  glassMat.emissiveIntensity = level;
+  lampLevel.value = level * 0.72;
+  glassMat.emissiveIntensity = level * 0.75;
   updateHaze(t, level, torchLevel);
   ceilingMat.color.setRGB((0.62 + 0.38 * carMix) * level, (0.75 + 0.25 * carMix) * level, level);
   const mobileBoost = isMobile ? 1.25 : 1;
