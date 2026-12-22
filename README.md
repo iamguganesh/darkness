@@ -19,6 +19,7 @@ Tip: add `?skip` to the URL to jump past the opening.
 | Look around | Mouse drag or arrow keys | Drag the screen |
 | Interact / pick up / press buttons | E | Tap |
 | Torch on/off | F | Torch button |
+| Toggle music | M | Music button (top left) |
 | Hold a pole or handle | H | Tap |
 | Swap hands | Q | Tap the swap symbol |
 | Drop item | G | Tap the L or R hand |
@@ -122,3 +123,7 @@ git archive --format=zip -o ../escape-from-darkness.zip HEAD index.html style.cs
 ```
 
 For a quick playtest, use a fresh browser profile or append `?resettips`. Walk toward the first seat on the right, pick up the torch and check the guide changes to the hammer. Turn around to check the arrow. The hammer hangs near either end of car 4. Four hits open the front cab in car 1. Use `?gfx=low` to check the lightweight effects.
+
+## Adaptive music
+
+The game synthesizes the score in `js/score.js` through the train's Web Audio context. The quiet bell motif gives way to detuned strings in tunnels, a descending pitch during blackouts and a rhythmic chase cue. The countdown raises the tempo during the final 45 seconds. Passing the signal and reaching the rescue station each play a different chord. Music dips for announcements and quiet encounters. The music button and M key save a separate music preference, so players can still hear the train and enemy cues.

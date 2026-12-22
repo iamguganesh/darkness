@@ -1,3 +1,4 @@
+import { createScore } from './score.js';
 import { lightCarriage, fitCarriage, addHaze } from './carriage.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
@@ -4565,6 +4566,7 @@ window.addEventListener('keydown', (e) => {
   if (!gameStarted || opening.active || ending.active || ending2.active || ending3.active) return;
   keys[e.code] = true;
   startTrainSound(); // browsers only allow sound after a key press or click
+  if (e.code === 'KeyM' && !e.repeat) toggleMusic();
   if (e.code === 'KeyF' && !e.repeat) toggleTorch();
   if (e.code === 'KeyH' && !e.repeat) toggleGrip();
   if (e.code === 'KeyE' && !e.repeat) pressAt(window.innerWidth / 2, window.innerHeight / 2);
@@ -4655,6 +4657,29 @@ function adaptQuality(rawDt) {
 
 // ---------- Sound (made with code, no audio files) ----------
 let audioCtx = null;
+let score;
+let musicMuted = false;
+try { musicMuted = localStorage.getItem('efd.music') === 'off'; } catch {}
+const musicBtn = document.createElement('button');
+musicBtn.style.cssText = 'position:fixed;left:12px;top:12px;z-index:50;border:1px solid #97565b;background:#09080bc9;color:#f6e5dc;border-radius:5px;padding:7px 10px;font:600 12px system-ui;touch-action:manipulation';
+musicBtn.hidden = true;
+function paintMusic() {
+  musicBtn.textContent = musicMuted ? '♫ Off' : '♫ On';
+  musicBtn.title = 'Music (M)';
+  musicBtn.setAttribute('aria-label','Music');
+  musicBtn.setAttribute('aria-pressed', String(!musicMuted));
+}
+function toggleMusic() {
+  musicMuted = !musicMuted;
+  paintMusic();
+  try { localStorage.setItem('efd.music', musicMuted ? 'off' : 'on'); } catch {}
+}
+paintMusic();
+musicBtn.addEventListener('click', () => {
+  startTrainSound();
+  toggleMusic();
+});
+document.body.appendChild(musicBtn);
 let hissBuffer = null;
 let nextClack = 0;
 let nextHorn = 0;
@@ -4797,6 +4822,8 @@ function startTrainSound() {
   if (audioCtx) return;
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
+  score = createScore(audioCtx);
+
   // door hiss noise, made once
   const hissLen = audioCtx.sampleRate;
   hissBuffer = audioCtx.createBuffer(1, hissLen, audioCtx.sampleRate);
@@ -4866,6 +4893,16 @@ whine.start();
 
 function updateSound(t, tt) { // t = real time (horn), tt = the train's own clock (clacks stop when it stops)
   if (!audioCtx) return;
+  score.update({
+    muted: musicMuted, over: playerCaught || kill.on || journey.state === 'crashed',
+    attack: chase.on || fa.phase !== 'idle' || huntActive(),
+    blackout: dark.phase === 'dying' || dark.phase === 'dark',
+    tunnel: inTunnel, danger: dangerLevel(),
+    seconds: journey.state === 'running' ? journey.eta : Infinity,
+    saved: journey.state === 'saved', rescue: rescueOn, arrived: rescueArrived,
+    speech: annEl.style.display === 'block' || annAudio.some(a => !a.paused),
+    hush: gameTime < duckUntil,
+  });
   if (rumbleGain) rumbleGain.gain.value = 0.6 * TRAIN_VOL * Math.min(1.3, journey.speed / TRAIN_SPEED) * soundDuck;
   if (tt >= nextClack) {
     if (soundDuck > 0.5) { clack(0); clack(0.14); }
@@ -4996,6 +5033,8 @@ function animate() {
   const rawDt = clock.getDelta();
   if (isPortraitPhone()) return; // upright phone: the "turn sideways" screen is showing, game paused
   if (!gameStarted) return;      // the home screen is showing: the game has not started yet
+  musicBtn.hidden = opening.active || ending.active || ending2.active || ending3.active ||
+    playerCaught || kill.on || journey.state === 'crashed';
   joyEl.style.display = isMobile && !opening.active && !ending.active && !ending2.active && !ending3.active ? 'block' : 'none';
     if (opening.active || ending.active || ending2.active || ending3.active) {
     ccBtn.style.display = 'none';
