@@ -1,6 +1,7 @@
+import { carriageSound } from './carriageSound.js';
 import { createAmbush } from './ambush.js';
 import { createScore } from './score.js';
-import { lightCarriage, fitCarriage, addHaze } from './carriage.js';
+import { lightCarriage, fitCarriage, addHaze, addTrail, wireLamps, cushion } from './carriage.js?v=8';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 import { createOpening } from './opening.js?v=7';
@@ -131,6 +132,7 @@ function selfLit(mat, uniform) {
   };
 }
 const lampLevel = { value: 1 };
+wireLamps(ceilingMat);
 lightCarriage(matteMat, lampLevel, carBrightU);
 lightCarriage(metalMat, lampLevel, carBrightU);
 
@@ -259,7 +261,7 @@ function buildDoors(end) {
 function buildSideWall(side) {
   const half = COMP_WIDTH / 2;
   const x = side * (half + 0.05);
-  const color = 0x2a2f35;
+  const color = 0x393b3b;
 
     // wall pieces: ONE full-height door gap (z 0.85..2.15), the rest is wall with windows
   const segs = [[-COMP_LENGTH / 2, 0.85], [2.15, COMP_LENGTH / 2]];
@@ -296,7 +298,7 @@ function buildSideWall(side) {
 
 function buildEndWall(end) {
   const z = end * (COMP_LENGTH / 2 + 0.05);
-  const color = 0x2a2f35;
+  const color = 0x393b3b;
   const W = COMP_WIDTH + 0.2;
   const h = GLASS_TOP - GLASS_BOTTOM;
   const y = (GLASS_TOP + GLASS_BOTTOM) / 2;
@@ -321,7 +323,7 @@ function buildEndWall(end) {
 function buildCompartment() {
   const half = COMP_WIDTH / 2;
 
-  box(COMP_WIDTH, 0.1, COMP_LENGTH, 0x1b1d20, 0, -0.05, 0);
+  box(COMP_WIDTH, 0.1, COMP_LENGTH, 0x24272b, 0, -0.05, 0);
   box(COMP_WIDTH, 0.1, COMP_LENGTH, 0x25282c, 0, COMP_HEIGHT + 0.05, 0);
   buildSideWall(-1);
   buildSideWall(1);
@@ -351,8 +353,12 @@ function buildCompartment() {
   const seatZ = [-10, -8.5, -7, -5.5, 5.5, 7, 8.5, 10];
   SIDES.forEach((side) => {
     seatZ.forEach((z) => {
-      box(0.6, 0.1, 1.2, 0x2c3a52, side * 1.6, 0.45, z);
-      box(0.1, 0.6, 1.2, 0x2c3a52, side * 1.88, 0.85, z);
+      for (const offset of [-.3,.3]) {
+        addPart(cushion(.6,.1,.59,side*1.6,.45,z+offset),0x374966);
+        addPart(cushion(.12,.58,.59,side*1.88,.815,z+offset),0x34465d);
+      }
+      box(.52,.055,1.18,0x596572,side*1.6,.374,z);
+      box(.07,.19,1.16,0x151b23,side*1.92,.56,z);
       box(0.5, 0.45, 1.1, 0x15171a, side * 1.6, 0.22, z);
     });
   });
@@ -379,7 +385,8 @@ function buildCompartment() {
 
   // ceiling lamps (these are what flicker)
   [-7.5, -2.5, 2.5, 7.5].forEach((z) => {
-    lampParts.push(new THREE.BoxGeometry(0.3, 0.03, 1.4).translate(0, COMP_HEIGHT - 0.02, z));
+    for (const x of [-.084,.084])
+      lampParts.push(new THREE.BoxGeometry(.117,.03,1.4).translate(x, COMP_HEIGHT-.02,z));
   });
 }
 
@@ -1554,25 +1561,31 @@ function updateTunnelLights(t) {
 
 // ---------- Flickering ceiling lights (worse inside tunnels) ----------
 const updateHaze = addHaze(compartment, gfx === 'low');
+const updateTrail = addTrail(compartment);
 let baseLevel = 1;
 let nextFlicker = 6;
 let flickerEnd = 0;
 let flickerDepth = 1;
+let failing = 1;
 
 function updateFlicker(t, dt) {
   if (t >= nextFlicker) {
     nextFlicker = t + (inTunnel ? 0.3 + Math.random() * 1.0 : 5 + Math.random() * 9);
-    flickerEnd = t + 0.08 + Math.random() * 0.3;
-    flickerDepth = inTunnel ? 0.1 + Math.random() * 0.4 : 0.4 + Math.random() * 0.4;
+    failing = (failing + 1 + Math.floor(Math.random()*3)) % 4;
+    flickerEnd = t + .29 + Math.random()*.32;
+    flickerDepth = inTunnel ? .06 + Math.random()*.22 : .22 + Math.random()*.28;
   }
   baseLevel += ((inTunnel ? 0.7 : 1) - baseLevel) * Math.min(1, dt * 3);
-  const dip = t < flickerEnd && Math.sin(t * 70) > 0 ? flickerDepth : 1;
-  const flick = baseLevel * dip;
+  const left = flickerEnd-t;
+  const dip = left > 0 && (left > .19 || left < .095) ? flickerDepth : 1;
+  const voltage = 1 - (1-dip*dip)*(1-carMix);
+  const flick = baseLevel * (.94+.06*dip);
 
   const level = (flick + (1 - flick) * carMix) * (1 - blackout); // lights on: steady, no flicker. Blackout: dark
   lampLevel.value = level * 0.72;
   glassMat.emissiveIntensity = level * 0.75;
-  updateHaze(t, level, torchLevel);
+  updateHaze(t, level, torchLevel, failing, voltage);
+  updateTrail(carIndex === START_CAR, level, torchLevel);
   ceilingMat.color.setRGB((0.62 + 0.38 * carMix) * level, (0.75 + 0.25 * carMix) * level, level);
   const mobileBoost = isMobile ? 1.25 : 1;
   ambient.intensity = AMBIENT_BASE * mobileBoost * (0.4 + 0.6 * level) * (1 - 0.9 * blackout);
@@ -4709,7 +4722,7 @@ function adaptQuality(rawDt) {
 
 // ---------- Sound (made with code, no audio files) ----------
 let audioCtx = null;
-let score;
+let score, interiorFX;
 let musicMuted = false;
 try { musicMuted = localStorage.getItem('efd.music') === 'off'; } catch {}
 const musicBtn = document.createElement('button');
@@ -4882,6 +4895,8 @@ function startTrainSound() {
   const hd = hissBuffer.getChannelData(0);
   for (let i = 0; i < hissLen; i++) hd[i] = Math.random() * 2 - 1;
 
+  interiorFX = carriageSound(audioCtx, hissBuffer);
+
   // low rumble
   const len = audioCtx.sampleRate * 2;
   const buffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
@@ -4945,7 +4960,7 @@ whine.start();
 
 function updateSound(t, tt) { // t = real time (horn), tt = the train's own clock (clacks stop when it stops)
   if (!audioCtx) return;
-  score.update({
+  const mix = {
     muted: musicMuted, over: playerCaught || kill.on || journey.state === 'crashed',
     attack: chase.on || fa.phase !== 'idle' || huntActive(),
     blackout: dark.phase === 'dying' || dark.phase === 'dark',
@@ -4954,6 +4969,15 @@ function updateSound(t, tt) { // t = real time (horn), tt = the train's own cloc
     saved: journey.state === 'saved', rescue: rescueOn, arrived: rescueArrived,
     speech: annEl.style.display === 'block' || annAudio.some(a => !a.paused),
     hush: gameTime < duckUntil,
+  };
+  score.update(mix);
+  const dz = failing*5-7.5-playerZ;
+  const distance = Math.hypot(playerX,dz,1);
+  interiorFX(t, {
+    quiet: mix.speech || mix.attack || mix.over || mix.hush || mix.arrived,
+    tunnel: inTunnel, moving: journey.speed > 1, duck: soundDuck,
+    dark: mix.blackout, fault: t < flickerEnd && carMix < .2 && !blackout,
+    pan: (-playerX*Math.cos(yaw)-dz*Math.sin(yaw))/distance, distance,
   });
   if (rumbleGain) rumbleGain.gain.value = 0.6 * TRAIN_VOL * Math.min(1.3, journey.speed / TRAIN_SPEED) * soundDuck;
   if (tt >= nextClack) {
