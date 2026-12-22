@@ -1,3 +1,5 @@
+import { cinematicSound } from './cinema.js';
+import { createDarkness } from './darkness.js?v=6';
 // ============================================================================
 //  opening.js : the opening cinematic (cinematic version)
 //  station corner shot -> POV clock -> boarding -> OUTSIDE shot, lights die
@@ -8,8 +10,8 @@ import * as THREE from 'three';
 // ---------- things you can change ----------
 const CLOCK_TIME = '12:19';
 const CLOCK_AMPM = 'AM';
-const CAPTION = 'You have entered the darkness environment';
-const SUBTITLE = 'Last train to the next station';
+const CAPTION = 'You were the only passenger.';
+const SUBTITLE = 'Last departure  ·  12:19 AM';
 const ANNOUNCE_TEXT = 'Last train. To the next station.'; // what the station voice says
 const ANNOUNCE_RATE = 0.82;   // lower = slower and calmer
 const ANNOUNCE_PITCH = 0.9;   // lower = deeper voice
@@ -1555,96 +1557,21 @@ function buildDarknessScene(mergeGeometries) {
   back.scale.set(6, 4, 1);
   scene.add(back);
 
-  // ---- the creature (it floats, so its base never touches the floor) ----
-  const ent = new THREE.Group();
-  const body = new THREE.Group();
-  ent.add(body);
-  scene.add(ent);
-  const voidMat = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
-  const smokeMat = new THREE.MeshBasicMaterial({ color: 0x030304, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide });
-
-  // smoky body: wide at the top, narrowing into a thin tail
-  const profile = [[0.02, 0.28], [0.07, 0.5], [0.15, 0.85], [0.27, 1.3], [0.38, 1.8], [0.42, 2.3]]
-    .map(([r, y]) => new THREE.Vector2(r, y));
-  const tail = new THREE.Mesh(new THREE.LatheGeometry(profile, 16), voidMat);
-  tail.scale.z = 0.65;
-  body.add(tail);
-
-  // smoke wisps hanging from it (they sway)
-  const wisps = [];
-  for (let i = 0; i < 46; i++) {
-    const yTop = 0.7 + Math.random() * 1.4;
-    const ang = Math.random() * Math.PI * 2;
-    const rad = 0.06 + 0.3 * (yTop / 1.7);
-    const len = Math.min(0.4 + Math.random() * 0.9, yTop - 0.18);
-    const w = new THREE.Group();
-    w.position.set(Math.cos(ang) * rad, yTop, Math.sin(ang) * rad * 0.65);
-    const m = new THREE.Mesh(new THREE.ConeGeometry(0.03 + Math.random() * 0.06, len, 5), smokeMat);
-    m.rotation.x = Math.PI;
-    m.position.y = -len / 2;
-    w.add(m);
-    w.userData.phase = Math.random() * 6.28;
-    body.add(w);
-    wisps.push(w);
-  }
-
-  // two swords: the handle is swallowed by a black sleeve, the blade points down, the tip hovers over the floor
-  const bladeMat = new THREE.MeshBasicMaterial({ color: 0x9aa4ad, fog: false });
-  const edgeMat = new THREE.MeshBasicMaterial({ color: 0xe8eef4, fog: false });
-  const guardMat = new THREE.MeshBasicMaterial({ color: 0x6f757b });
-  const arms = [];
-  [-1, 1].forEach((s) => {
-    const arm = new THREE.Group();
-    arm.position.set(s * 0.5, 1.35, 0.05);
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.05, 1.0, 8), voidMat);
-    sleeve.position.y = 0.5;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 1.2, 0.014), bladeMat);
-    blade.position.y = -0.6;
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.2, 0.018), edgeMat);
-    edge.position.set(-0.02, -0.6, 0);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.0375, 0.14, 4), bladeMat);
-    tip.rotation.x = Math.PI;
-    tip.scale.z = 0.2;
-    tip.position.y = -1.27;
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.04, 0.04), guardMat);
-    const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xdfe9f5, opacity: 0.8, fog: false, ...additive }));
-    glint.scale.set(0.3, 0.3, 1);
-    arm.add(sleeve, blade, edge, tip, guard, glint);
-    body.add(arm);
-    arms.push({ arm, glint, s });
-  });
-
-  // low smoke drifting along the floor around its base
-  const puffMat = new THREE.SpriteMaterial({ map: glowTex, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false });
-  const puffs = [];
-  for (let i = 0; i < 26; i++) {
-    const p = new THREE.Sprite(puffMat);
-    const sc = 0.4 + Math.random() * 0.6;
-    p.scale.set(sc, sc * 0.7, 1);
-    p.userData = { ang: Math.random() * 6.28, rad: 0.15 + Math.random() * 0.8, y: 0.1 + Math.random() * 0.22, spd: 0.15 + Math.random() * 0.25, ph: Math.random() * 6.28 };
-    ent.add(p);
-    puffs.push(p);
-  }
-
-  // k = 0..1 over the shot: it drifts slowly toward the camera, floating up and down
-  function tick(dt, t, k) {
-    ent.position.set(lerp(-0.45, 0.35, k), Math.sin(t * 1.3) * 0.04, lerp(-0.7, -0.15, k));
-    body.rotation.z = Math.sin(t * 0.8) * 0.03;
-    for (const w of wisps) {
-      w.rotation.z = Math.sin(t * 1.6 + w.userData.phase) * 0.28;
-      w.rotation.x = Math.cos(t * 1.3 + w.userData.phase) * 0.22;
-    }
-    for (const a of arms) {
-      a.arm.rotation.z = a.s * 0.14 + Math.sin(t * 0.9 + a.s) * 0.035;
-      a.arm.rotation.x = -0.12 + Math.sin(t * 1.1 + a.s * 2) * 0.03;
-      a.glint.position.set(0, -1.12 + Math.sin(t * 2 + a.s) * 0.05, 0.02);
-      a.glint.material.opacity = 0.45 + 0.4 * Math.sin(t * 3 + a.s);
-    }
-    for (const p of puffs) {
-      const u = p.userData;
-      u.ang += u.spd * dt;
-      p.position.set(Math.cos(u.ang) * u.rad, u.y + Math.sin(t + u.ph) * 0.03, Math.sin(u.ang) * u.rad * 0.7);
-    }
+  const ghost = createDarkness();
+  ghost.attachTo(scene);
+  ghost.setForced(true);
+  const ent = ghost.group;
+  const light = new THREE.PointLight(0xadcfe5,0,4);
+  light.position.set(-.88,2.3,1);
+  scene.add(light);
+  function tick(dt,t,k) {
+    const reveal = smooth((k-.28)/.46);
+    const rush = smooth((k-.73)/.16);
+    ent.position.set(-.22+.24*reveal,-.12*rush,-1.25+.63*reveal+.66*rush);
+    ent.rotation.y=.6*(1-reveal);
+    ghost.setPose({lean:.06+.12*rush,flare:1+1.6*rush,armX:[-.15-.74*rush,-.08-.4*rush]});
+    light.intensity=(.6+3.3*reveal+2*rush)*(.85+.15*Math.cos(t*12));
+    ghost.update(t);
 
     // the dying lamp at the far end flickers
     const fl = Math.sin(t * 47) * Math.sin(t * 13.3) > 0.1 ? 0.04 : (Math.sin(t * 5) > -0.2 ? 0.8 : 0.15);
@@ -1897,7 +1824,7 @@ function disposeScene(sc) {
 // ============================================================================
 //  The opening itself
 // ============================================================================
-export function createOpening({ renderer, mergeGeometries, hud = null, warm = null, skip = false, onDone = null }) {
+export function createOpening({ renderer, mergeGeometries, hud = null, warm = null, skip = false, musicMuted = false, onDone = null }) {
   if (skip) return { get active() { return false; }, update() {}, start() {} };
 
   let started = false;
@@ -1911,7 +1838,7 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
   let ox = null;
   let pt = null;
   let dk = null;
-  let audio = null;
+  let audio = null, music;
   let shots = [];
   let shotIdx = -1;
   let shotT = 0;
@@ -1976,7 +1903,9 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
   function fit(c) {
     const asp = window.innerWidth / window.innerHeight;
     const f = asp < 1 ? Math.min(1.7, 1 + (1 - asp) * 0.9) : 1;
-    const fov = c.userData.baseFov * f;
+    const lens = shotIdx === 6 ? -9*smooth(shotT/DARK_TIME)
+      : shotIdx === 0 ? -5*smooth(shotT/6.5) : shotIdx === 4 ? 5*Math.sin(Math.PI*clamp(shotT/7.2)) : 0;
+    const fov = (c.userData.baseFov + lens) * f;
     if (c.aspect !== asp || c.fov !== fov) {
       c.aspect = asp;
       c.fov = fov;
@@ -2036,7 +1965,7 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
           if (!a.horn && t >= 1.2) { a.horn = true; audio.horn(0.07); }
           if (!a.sq && k.u >= 0.3) { a.sq = true; audio.squeal(4.0); }
           const s = t / S1;
-          cam.position.set(-52 + 2.5 * s, 2.6 + 0.3 * s + Math.sin(t * 0.7) * 0.02, 8.6 - 0.4 * s);
+          cam.position.set(-52 + 5.5 * smooth(s), 1.65 + 1.35 * smooth(s), 9.6 - 1.8 * s);
           cam.lookAt(clamp(nose + 6, -22, 14), 1.8, 0.4);
         },
       },
@@ -2200,7 +2129,7 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
 
           // the drone glides beside the windows, then slows and turns to face our compartment
           const look = lerp(16, 1.5, p * p);
-          cam.position.set(lerp(7.5, 5.0, m) + Math.sin(t * 0.9) * 0.1, 2.3 + Math.sin(t * 0.7) * 0.12, z);
+          cam.position.set(lerp(9.2, 4.8, m) + Math.sin(t * 0.9) * 0.1, 2.1 + 2.3 * (1-m) + .45*Math.sin(p*Math.PI), z);
           cam.lookAt(1.5, 1.9, z + look);
           cam.rotation.z = Math.sin(t * 0.6) * 0.02;
         },
@@ -2254,9 +2183,10 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
           if (!h.scrape && t >= 0.5) { h.scrape = true; audio.scrape(); }
           const pos = dk.ent.position;
           audio.wheels(dt, TRAIN_SPEED, 0.7);
-          cam.position.set(0.1 + Math.sin(t * 0.9) * 0.03, 0.3 + Math.sin(t * 1.7) * 0.006, lerp(2.3, 1.75, smooth(k)));
-          cam.lookAt(pos.x * 0.5, 0.75, pos.z);
-          cam.rotation.z = Math.sin(t * 0.7) * 0.02;
+          const rise = smooth(k/.77);
+          cam.position.set(.23*(1-rise),.48+1.2*rise,2.65-1.34*smooth(k));
+          cam.lookAt(pos.x*.8,.86+1.07*rise,pos.z);
+          cam.rotation.z = -.045*(1-rise);
         },
       },
 
@@ -2305,7 +2235,7 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
       w.speak(u0);
     } catch (e) { /* ignore */ }
         prevPR = renderer.getPixelRatio();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(prevPR, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     titleEl.style.display = 'none';
     try {
@@ -2325,6 +2255,7 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
     renderer.compile(dk.scene, dk.cam);
     hideUI();
     shots = makeShots();
+    music = cinematicSound('intro',audio.ctx,musicMuted);
     audio.hum(true);
     barTop.style.transform = 'none';
     barBot.style.transform = 'none';
@@ -2359,6 +2290,7 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
     fadeEl.style.opacity = '0';
     grade.fadeOut();
     root.style.pointerEvents = 'none';
+    music?.stop();
     if (audio) audio.end();
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('keydown', onKey);
@@ -2383,7 +2315,7 @@ export function createOpening({ renderer, mergeGeometries, hud = null, warm = nu
     grade.tick(rawDt);
     if (!started) return;
     const s = shots[shotIdx];
-    if (!ending) shotT += dt;
+    if (!ending) { shotT += dt; music.tick(gt); }
     s.tick(shotT, dt);
     if (!ending && shotT >= s.dur) {
       nextShot();

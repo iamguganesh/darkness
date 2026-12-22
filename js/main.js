@@ -3,16 +3,16 @@ import { createScore } from './score.js';
 import { lightCarriage, fitCarriage, addHaze } from './carriage.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
-import { createOpening } from './opening.js';
+import { createOpening } from './opening.js?v=7';
 import { createDarkness } from './darkness.js?v=6';
 import { createResources, phoneDef } from './resources.js';
 import { createJourney } from './journey.js';
 import { createOutside } from './outside.js?v=5';
-import { createEnding } from './ending.js';
-import { createEnding3 } from './ending3.js';
+import { createEnding } from './ending.js?v=7';
+import { createEnding3 } from './ending3.js?v=7';
 import { skinHud } from './hud.js';
 import { createKills } from './kills.js?v=6';
-import { createEnding2 } from './ending2.js';
+import { createEnding2 } from './ending2.js?v=7';
 import { createGuide } from './guide.js';
 
 // ---------- Device ----------
@@ -1376,7 +1376,7 @@ function startEnding2(side) {
   updateCurve(trackT, 0);
   updateTrain(trackT, gameTime);
   journey.hide();                     // the speed and timer text in the top-left
-  ending2.start({ side, playerX, playerZ, yaw, pitch });
+  ending2.start({ musicMuted, side, playerX, playerZ, yaw, pitch });
 }
 
 function startEnding3(side) {
@@ -1389,7 +1389,7 @@ function startEnding3(side) {
   updateCurve(trackT, 0);
   updateTrain(trackT, gameTime);
   journey.hide();
-  ending3.start({ side, playerX, playerZ, yaw, pitch, v0: journey.speed });
+  ending3.start({ musicMuted, side, playerX, playerZ, yaw, pitch, v0: journey.speed });
 }
 
 const canGo = (s) => hasNeighbor(s) && doorOpen[s] > 0.9;
@@ -4059,7 +4059,8 @@ function onClimb() {
   updateCurve(trackT, 0);
   updateTrain(trackT, gameTime);
   outside.lock(); // the ending happens in the scene the train is in right now
-  ending.start({ v0: journey.speed, playerX, playerZ, yaw, pitch });
+  journey.hide();
+  ending.start({ musicMuted, v0: journey.speed, playerX, playerZ, yaw, pitch });
 }
 
 function tryClimb() {
@@ -5123,8 +5124,8 @@ function animate() {
     trackDt = (edt * ending3.trainSpeed) / TRAIN_SPEED;  // the outside moves at the train's slow speed
     trackT += trackDt;
     outside.update(trackDt, edt);
-    darkness.update(gameTime);
     ending3.update(edt);
+    darkness.update(gameTime);
     renderer.render(scene, camera);
     return;
   }
@@ -5338,6 +5339,8 @@ function startGame() {
 function startIntro() {
   gameStarted = true;          // the game itself stays paused while the opening runs
   opening = createOpening({
+    musicMuted,
+    onDone: startGame,
     renderer,
     mergeGeometries,
     hud,                                          // hides the "Compartment 5 / 8" label during the intro

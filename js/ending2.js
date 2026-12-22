@@ -1,3 +1,4 @@
+import { cinematicSound, endingFrame } from './cinema.js';
 // ============================================================================
 //  ending2.js : ENDING 2 (the station platform)
 //  The train has stopped at the station and the player walks out of an open door.
@@ -90,7 +91,7 @@ function stripTexture() {
 }
 
 // a person's shadow: the head at the top of the picture (the far end), the feet at the bottom (near you)
-function figureTexture(tall) {
+function figureTexture(swing) {
   const W = 64;
   const H = 256;
   const c = document.createElement('canvas');
@@ -100,22 +101,33 @@ function figureTexture(tall) {
   g.fillStyle = '#000';
   g.shadowColor = '#000';
   g.shadowBlur = 5;
-  const cx = W / 2;
+  g.translate(32, 0);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  function limb(x, y, jointX, jointY, endX, endY, width) {
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(x,y);
+    g.lineTo(jointX,jointY);
+    g.lineTo(endX,endY);
+    g.stroke();
+  }
   g.beginPath();
-  g.arc(cx, 30, tall ? 12 : 14, 0, Math.PI * 2);   // the head
+  g.ellipse(2*swing, 27, 11, 17, .08*swing, 0, 2*Math.PI);
   g.fill();
-  g.fillRect(cx - 5, 40, 10, 14);                  // the neck
-  g.beginPath();                                   // shoulders and body
-  g.moveTo(cx - 20, 58);
-  g.lineTo(cx + 20, 58);
-  g.lineTo(cx + 12, 150);
-  g.lineTo(cx - 12, 150);
-  g.closePath();
-  g.fill();
-  g.fillRect(cx - 28, 60, 7, tall ? 150 : 100);    // the arms (long for the tall one)
-  g.fillRect(cx + 21, 60, 7, tall ? 150 : 100);
-  g.fillRect(cx - 12, 148, 9, 100);                // the legs
-  g.fillRect(cx + 3, 148, 9, 100);
+  limb(2*swing,35,0,49,0,60,12);
+  for (const side of [-1,1]) {
+    // Opposite arm and knee advance together under the platform lamps.
+    const phase = swing * side;
+    limb(15*side, 63, (22+phase)*side, 96+12*phase, 21*side, 139+29*phase, 9);
+    limb(7*side, 141, 9*side, 190-18*phase, 10*side, 244-30*phase, 13);
+    g.beginPath();
+    g.moveTo(0,46);
+    g.bezierCurveTo(29*side,51,17*side,75,14*side,109);
+    g.lineTo(14*side,146);
+    g.lineTo(0,146);
+    g.fill();
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -269,6 +281,7 @@ function makeAudio() {
     dlp.connect(dg).connect(master);
 
     return {
+      ctx,
       humFade() { hg.gain.setTargetAtTime(0, ctx.currentTime, 3); },
       droneLevel(v) { dg.gain.setTargetAtTime(v, ctx.currentTime, 0.8); },
       step(odd) { burst(0.07, 'lowpass', odd ? 240 : 300, 0.28); tone(odd ? 85 : 95, 0.08, 0.13, 'sine', 50); },
@@ -355,6 +368,8 @@ export function createEnding2({ scene, camera, darkness, outside, hideEls = [] }
     '<div style="font-size:clamp(16px,3vw,26px);font-weight:300">Ending 2</div>' +
     '<button style="margin-top:28px;padding:9px 22px;border-radius:18px;border:1px solid rgba(0,0,0,.4);' +
     'background:rgba(0,0,0,.05);color:#333;font-size:14px;letter-spacing:.2em;cursor:pointer">Play again</button>';
+  let music;
+  endingFrame(root,cardEl,'A Second Shadow');
   cardEl.querySelector('button').addEventListener('click', () => location.reload());
   root.append(textEl, barTop, barBot, fadeEl, cardEl);
   document.body.appendChild(root);
@@ -390,7 +405,11 @@ export function createEnding2({ scene, camera, darkness, outside, hideEls = [] }
       p.x = lerp(s * OUT_X, s * WALK_X, smooth(w / 5));
       p.z = DOOR_Z - 1.2 - WALK_SPEED * w * smooth(w / 3);
       p.yaw = Math.sin(tt * 1.7) * 0.012;
-      p.pitch = 0.03 + Math.sin(tt * STEP_W) * 0.004 * gait;
+      const glance = smooth((tt-8.3)/2.8)*(1-smooth((tt-12.8)/2.3));
+      const second = smooth((tt-16)/2.5)*(1-smooth((tt-20.4)/1.5));
+      p.pitch = .03-.46*glance-.55*second + Math.sin(tt*STEP_W)*.005*gait;
+      p.yaw -= s*.09*(glance+second);
+      p.x += Math.sin(tt*STEP_W)*.033*gait;
       p.y = EYE + Math.abs(Math.sin(tt * STEP_W)) * 0.03 * gait;
       p.roll = Math.sin(tt * STEP_W / 2) * 0.012 * gait;
       p.fov = lerp(60, 54, smooth(w / (T_WALK - T_OUT)));   // the lens slowly narrows
@@ -445,7 +464,8 @@ export function createEnding2({ scene, camera, darkness, outside, hideEls = [] }
     );
     pool.renderOrder = 1;
     scene.add(pool);
-    shadows = { pool, own: dark(figureTexture(false), 0.9, OWN_LEN, 2), it: dark(ghostTexture(), 1.5, IT_LEN, 3) };
+    const gait = Array.from({length: 13}, (_, i) => figureTexture(i/6 - 1));
+    shadows = { pool, gait, own: dark(gait[6], 0.9, OWN_LEN, 2), it: dark(ghostTexture(), 1.5, IT_LEN, 3) };
   }
 
   // o = { side: -1 or 1, playerX, playerZ, yaw, pitch }  (where the player stood in the game)
@@ -461,15 +481,17 @@ export function createEnding2({ scene, camera, darkness, outside, hideEls = [] }
     addExit();
     addShadows();
     audio = makeAudio();
+    music = cinematicSound('platform',audio.ctx,o.musicMuted);
     if (darkness && darkness.group) darkness.group.visible = false;   // this ending never shows it
     root.style.display = 'block';
   }
 
   // call every frame (main.js renders the scene itself)
   function update(rawDt) {
-    if (!active) return;
+    if (!active || ev.end) return;
     t += Math.min(rawDt, 0.05);
 
+    music.tick(t);
     const P = pose(t);
     if (camera.fov !== P.fov) { camera.fov = P.fov; camera.updateProjectionMatrix(); }
     camera.position.set(P.x, P.y, P.z);
@@ -480,8 +502,11 @@ export function createEnding2({ scene, camera, darkness, outside, hideEls = [] }
     if (exit) {
       const on = smooth((t - T_OUT) / 3);                    // the exit light comes on as the walk starts
       const near = smooth((t - T_OUT) / (T_WALK - T_OUT));   // and grows as you get closer
-      const flick = 0.94 + 0.06 * Math.sin(t * 13);
-      exit.door.material.opacity = on;
+      const surge = smooth((t-21.5)/1.5);
+      const flick = .94+.06*Math.sin(t*13)-.65*Math.exp(-(((t-14.52)/.16)**2));
+      exit.halo.scale.setScalar(18+12*surge);
+      exit.door.material.color.setRGB(1,.92-.64*surge,.8-.68*surge);
+      exit.door.material.opacity = on*flick;
       exit.halo.material.opacity = (0.45 + 0.4 * near) * on * flick;
       exit.haze.material.opacity = (0.15 + 0.25 * near) * on;
       exit.floor.material.opacity = 0.7 * on;
@@ -495,9 +520,14 @@ export function createEnding2({ scene, camera, darkness, outside, hideEls = [] }
       shadows.pool.position.set(P.x, 0.035, P.z - 1);
       shadows.pool.material.opacity = 0.3 * own;
       shadows.own.position.set(P.x, 0.045, P.z - OWN_LEN / 2);
+      const swing = Math.sin(t * STEP_W);
+      shadows.own.material.map = shadows.gait[Math.round(6 + 6*swing)];
+      shadows.own.rotation.y = .018*swing;
       shadows.own.material.opacity = 0.55 * own;
       shadows.it.position.set(P.x - info.side * 0.5 + Math.sin(t * 1.1) * 0.06, 0.047, P.z + gap - IT_LEN / 2);
-      shadows.it.material.opacity = 0.8 * it;
+      shadows.it.rotation.y = .045*Math.sin(t*1.4)*it;
+      shadows.it.scale.x = 1+.45*it+.12*Math.sin(t*1.9);
+      shadows.it.material.opacity = .95*it;
     }
 
         // sound
@@ -517,7 +547,7 @@ export function createEnding2({ scene, camera, darkness, outside, hideEls = [] }
     if (!ev.s1 && t >= T_TEXT1) { ev.s1 = true; audio.sting(false); }
     if (!ev.s2 && t >= T_TEXT2) { ev.s2 = true; audio.sting(true); audio.droneLevel(0.26); }
     if (!ev.swell && t >= T_WALK - 1.2) { ev.swell = true; audio.swell(); }
-    if (!ev.end && t >= T_END) { ev.end = true; audio.end(); }
+    if (!ev.end && t >= T_END) { ev.end = true; music.stop(); audio.end(); }
 
     // the black bars slide in during the first two seconds
     const bar = (10 * smooth(t / 2)).toFixed(2) + '%';
@@ -525,8 +555,8 @@ export function createEnding2({ scene, camera, darkness, outside, hideEls = [] }
     barBot.style.height = bar;
 
         // the words: "DON’T LOOK BACK!" twice, the second time faster
-    words1.forEach((s, i) => { s.style.opacity = t >= T_TEXT1 + i * WORD_GAP1 ? '1' : '0'; });
-    words2.forEach((s, i) => { s.style.opacity = t >= T_TEXT2 + i * WORD_GAP2 ? '1' : '0'; });
+    words1.forEach((s, i) => { s.style.opacity = t >= T_TEXT1 + i * WORD_GAP1 && t<13.4 ? '1' : '0'; });
+    words2.forEach((s, i) => { s.style.opacity = t >= T_TEXT2 + i * WORD_GAP2 && t<17.3 ? '1' : '0'; });
 
     // for now: fade to black when the walk ends, then the end card
     fadeEl.style.opacity = smooth((t - (T_WALK - 1)) / 3).toFixed(3);   // a slow white-out, from 23 to 26 seconds

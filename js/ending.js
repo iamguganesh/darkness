@@ -1,3 +1,4 @@
+import { cinematicSound, endingFrame } from './cinema.js';
 // ============================================================================
 //  ending.js : ENDING 1 (the rear windshield escape), version 3
 //  It runs INSIDE the real game scene: the same outside world (outside.js), the same ghost
@@ -12,16 +13,16 @@
 import * as THREE from 'three';
 
 // ---------- things you can change ----------
-const ENDING_TEXT = 'I will find you and I will..';
+const ENDING_TEXT = 'I can still hear you breathing.';
 const STOP_DIST = 13.5;     // metres the train rolls before it stops (this keeps the shots the same at any speed)
-const TAIL_LIGHTS = false;  // small red lights on the back of the train (the game has none, so they are off)
-const BACKLIGHT = 0.3;      // soft dark-blue glow behind the ghost so its shape shows (0 = none, 0.5 = strong)
+const TAIL_LIGHTS = true;  // small red lights on the back of the train (the game has none, so they are off)
+const BACKLIGHT = 0.55;      // soft dark-blue glow behind the ghost so its shape shows (0 = none, 0.5 = strong)
 const GHOST_X = -0.65;      // where the ghost stands in the rear cab (the windshield has a bar at x = 0)
-const GHOST_Y = 0.1;        // how high it floats (do not go above 0.15, the cab ceiling is at 2.6)
+const GHOST_Y = -0.08;        // how high it floats (do not go above 0.15, the cab ceiling is at 2.6)
 const GHOST_BACK = 1.35;    // metres behind the windshield
 const GHOST_AIM_Y = 1.8;    // the camera looks at this height on the ghost
 const FOG_FAR = 30;         // how far you can see during the ending (the game uses 18)
-const ZOOM_END_FOV = 9;     // the final zoom on the ghost (smaller = closer)
+const ZOOM_END_FOV = 7;     // the final zoom on the ghost (smaller = closer)
 
 // timeline (seconds)
 const T_AIR0 = 2.4;         // the climb ends, the jump starts
@@ -130,6 +131,7 @@ function makeAudio() {
     ws.start();
 
     return {
+      ctx,
       wind(v) { wg.gain.setTargetAtTime(v, ctx.currentTime, 0.3); },
       thud() { tone(90, 0.3, 0.35, 'sine', 40); burst(0.12, 'lowpass', 300, 0.25); },
       glass() { burst(0.5, 'highpass', 3500, 0.12); tone(2600, 0.25, 0.02, 'sine', 1800); },
@@ -160,7 +162,7 @@ export function createEnding({ scene, camera, host, darkness, zRear, hideEls = [
   let finished = false;
   let pl = null;          // the plan, worked out when the ending starts
   let audio = null;
-  let bladeTex = null;
+  const rim = new THREE.PointLight(0x9ccfff,0,4);
   let t = 0;
   let nextStep = 0;
   let wordsShown = 0;
@@ -191,6 +193,8 @@ export function createEnding({ scene, camera, host, darkness, zRear, hideEls = [
     '<div style="font-size:clamp(16px,3vw,26px);font-weight:300">Ending 1</div>' +
     '<button style="margin-top:28px;padding:9px 22px;border-radius:18px;border:1px solid rgba(255,255,255,.4);' +
     'background:rgba(255,255,255,.06);color:#ddd;font-size:14px;letter-spacing:.2em;cursor:pointer">Play again</button>';
+  let music;
+  endingFrame(root,cardEl,'The Last Window');
   cardEl.querySelector('button').addEventListener('click', () => location.reload());
   root.append(fadeEl, barTop, barBot, textEl, cardEl);
   document.body.appendChild(root);
@@ -267,7 +271,7 @@ export function createEnding({ scene, camera, host, darkness, zRear, hideEls = [
       const q = (tt - T_AIR0) / (T_LAND - T_AIR0);
       p.x = lerp(RUN_X0 + Math.sin(T_AIR0 * 2.2) * 0.04, RUN_X0, q);
       p.z = tz(lerp(pl.jumpW, pl.landW, q));
-      p.y = 1.9 + 2.0 * q * (1 - q) - (1.9 - GROUND_EYE) * q * q;
+      p.y = lerp(1.9,GROUND_EYE,q) + 4.905*q*(1-q);
       p.pitch = -0.2 + 0.35 * Math.sin(Math.PI * q) - 0.35 * q * q * q;
       p.yaw = pl.yawOut + Math.sin(T_AIR0 * 3.1) * 0.04 * (1 - q) - Math.sin(Math.PI * q) * 0.1;
       p.roll = Math.sin(T_AIR0 * 4.3) * 0.03 * (1 - q) + Math.sin(Math.PI * q) * 0.12;
@@ -277,7 +281,7 @@ export function createEnding({ scene, camera, host, darkness, zRear, hideEls = [
       const s = (tt - T_LAND) / (T_RUN0 - T_LAND);
       p.x = RUN_X0;
       p.z = tz(pl.landW);
-      p.y = GROUND_EYE - 0.25 * Math.sin(Math.PI * s);
+      p.y = GROUND_EYE - 0.32 * Math.sin(Math.PI * Math.sqrt(s)) * (1-.36*s);
       p.pitch = lerp(-0.55, -0.05, smooth(s));
       p.roll = Math.sin(Math.PI * s) * 0.08;
       p.fov = lerp(80, 62, smooth(s));
@@ -286,7 +290,7 @@ export function createEnding({ scene, camera, host, darkness, zRear, hideEls = [
       const amp = pl.runSpeed(tt) / 3.2;
       p.x = lerp(RUN_X0, RUN_X1, smooth((tt - T_RUN0) / (T_RUN1 - T_RUN0))) + Math.sin(tt * 5.05) * 0.03 * amp;
       p.z = tz(pl.runW(tt));
-      p.y = GROUND_EYE + Math.abs(Math.sin(tt * 10.1)) * 0.07 * amp;
+      p.y = GROUND_EYE + Math.sin((tt-T_RUN0)*Math.PI*2/.31 + Math.PI/2) * 0.045 * amp;
       p.pitch = -0.05 + Math.sin(tt * 10.1) * 0.015 * amp;
       p.yaw = pl.yawOut + Math.sin(tt * 2.6) * 0.03 * amp;
       p.roll = Math.sin(tt * 5.05) * 0.02 * amp;
@@ -307,7 +311,7 @@ export function createEnding({ scene, camera, host, darkness, zRear, hideEls = [
       p.z = pl.camZ1 - 0.12 * a;
       p.y = GROUND_EYE + Math.sin(tt * 1.4) * 0.006;
       p.yaw = pl.yawG + Math.sin(tt * 0.9) * 0.002;
-      p.pitch = pl.pitchG;
+      p.pitch = pl.pitchG + .008*smooth(a/4);
       p.fov = a < 2 ? lerp(48, 14, smooth(a / 2)) : lerp(14, ZOOM_END_FOV, clamp((a - 2) / 4));
     }
     return p;
@@ -355,34 +359,33 @@ export function createEnding({ scene, camera, host, darkness, zRear, hideEls = [
     darkness.group.position.set(GHOST_X, GHOST_Y, pl.ghostZ);
     darkness.group.rotation.set(0, 0, 0);
     darkness.group.visible = false;
-    darkness.group.traverse((m) => { if (!bladeTex && m.material && m.material.map) bladeTex = m.material.map; });
+    darkness.resetPose();
+    rim.position.set(.25,2.35,zRear+.12);
+    scene.add(rim);
 
     addProps();
     audio = makeAudio();
+    music = cinematicSound('rear',audio.ctx,o.musicMuted);
     root.style.display = 'block';
     fadeEl.style.opacity = '1';
   }
 
   function finish() {
     finished = true;
-    audio.end();
+    music.stop(); audio.end();
     cardEl.style.display = 'flex';
     if (onDone) onDone();
   }
 
   // the ghost moves exactly like it does in the game (darkness.js update)
   function animateGhost() {
-    const g = darkness.group;
-    g.visible = t > T_LAND;
-    if (!g.visible) return;
-    if (bladeTex) bladeTex.offset.y = (t * 0.3) % 1;
-    const { body, wisps } = g.userData;
-    body.position.y = 0.25 + Math.sin(t * 1.1) * 0.05;
-    body.rotation.z = Math.sin(t * 0.8) * 0.03;
-    for (const w of wisps) {
-      w.rotation.z = Math.sin(t * 1.6 + w.userData.phase) * 0.25;
-      w.rotation.x = Math.cos(t * 1.3 + w.userData.phase) * 0.2;
-    }
+    const reach = smooth((t-12.7)/2.35);
+    darkness.setForced(t>T_LAND);
+    darkness.group.position.z=pl.ghostZ + reach*.46;
+    darkness.group.rotation.y=.35*(1-smooth((t-9.9)/1.4));
+    darkness.setPose({lean:.07*reach,armX:[-.12-.59*reach,-.16],flare:1+reach});
+    rim.intensity=(1.25+2.5*reach)*smooth((t-9.8)/1.5)*(1-smooth((t-16.4)/.24));
+    darkness.update(t);
   }
 
   // call every frame (main.js renders the scene itself)
@@ -393,6 +396,7 @@ export function createEnding({ scene, camera, host, darkness, zRear, hideEls = [
 
     animateGhost();
 
+    music.tick(t);
     const P = pose(t);
     const fov = Math.min(100, P.fov);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }

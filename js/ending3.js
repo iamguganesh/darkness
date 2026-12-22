@@ -1,3 +1,4 @@
+import { cinematicSound, endingFrame } from './cinema.js';
 import * as THREE from 'three';
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -23,7 +24,7 @@ const T_GHOST1 = 3.7, T_GHOST1_END = 5.4;   // the Darkness stands behind him (h
 const T_FAR = 6.0;                           // the far Darkness appears ahead of him, facing him
 const T_SLOW = 6.4, T_SLOW_LEN = 4.2;        // his running slowly reduces
 const SLOW_END = 1.2;                        // his final speed over the ground (m/s)
-const FAR_DIST = 35;                         // how far ahead the Darkness stands (m)
+const FAR_DIST = 29;                         // how far ahead the Darkness stands (m)
 const T_TEXT = 8.6;                          // the text starts to show
 const T_BLACK = 12.0;                        // the screen fades to black
 const T_CARD = 14.0;                         // the Ending 3 card
@@ -45,7 +46,7 @@ export function createEnding3({ scene, camera, darkness, outside, hideEls = [] }
     'font-style:italic;font-weight:300;letter-spacing:.12em;line-height:1.7;font-size:clamp(16px,3.2vw,28px);' +
     'text-shadow:0 0 12px #000,0 0 4px #000;opacity:0'
   );
-  textEl.innerHTML = 'You escaped now ..<br>but not completely from me!..';
+  textEl.innerHTML = 'You left the train.<br>I left with you.';
   const cardEl = div(
     'position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;' +
     'background:#000;color:#cfcfcf;letter-spacing:.35em;text-transform:uppercase'
@@ -54,6 +55,8 @@ export function createEnding3({ scene, camera, darkness, outside, hideEls = [] }
     '<div style="font-size:clamp(16px,3vw,26px);font-weight:300">Ending 3</div>' +
     '<button style="margin-top:28px;padding:9px 22px;border-radius:18px;border:1px solid rgba(255,255,255,.4);' +
     'background:rgba(255,255,255,.06);color:#ddd;font-size:14px;letter-spacing:.2em;cursor:pointer">Play again</button>';
+  let music;
+  endingFrame(root,cardEl,'Still Following');
   cardEl.querySelector('button').addEventListener('click', () => location.reload());
   root.append(fadeEl, textEl, cardEl);
   document.body.appendChild(root);
@@ -65,6 +68,10 @@ export function createEnding3({ scene, camera, darkness, outside, hideEls = [] }
     outside.lock();                                   // the scenery stays the scene the train is in
     place = PLACES[outside.zone()] || DEFAULT_PLACE;  // 'tunnel', 'forest' or 'bridge'
     trainSpeed = o.v0 || 0;
+    music = cinematicSound('door',null,o.musicMuted);
+    darkness.resetPose();
+    scene.fog.far=31;
+    root.classList.add('door-film');
     camera.rotation.order = 'YXZ';
     from.x = camera.position.x;
     from.y = camera.position.y;
@@ -87,7 +94,7 @@ export function createEnding3({ scene, camera, darkness, outside, hideEls = [] }
     const s = info.side || 1;
     const kA = smooth(t / 1.0);            // walk to the door
     const kB = smooth((t - 1.0) / 1.4);    // slip through, face the train's direction
-    const kC = smooth((t - 2.0) / 0.9);    // drop to the ground
+    const kC = clamp((t-2.08)/.47)**2;    // drop to the ground
     const ramp = smooth((t - 2.5) / 1.0);  // running builds up
     const slow = smooth((t - T_SLOW) / T_SLOW_LEN);
 
@@ -96,15 +103,17 @@ export function createEnding3({ scene, camera, darkness, outside, hideEls = [] }
     const g = lerp(lerp(trainSpeed, place.run, ramp), SLOW_END, slow);
     runZ += (g - trainSpeed) * dt;
     const effort = clamp(g / place.run);
-    bobPh += dt * 14 * effort;
+    bobPh += dt * 11.6 * effort * ramp;
 
     let x = lerp(from.x, s * 1.75, kA);
     x = lerp(x, s * 2.9, kB);
     const z = lerp(from.z, gapZ, kA) - runZ;
     let y = lerp(from.y, 1.6, kA);
     y = lerp(y, GROUND_EYE, kC);
-    y -= 0.12 * Math.sin(clamp((t - 2.7) / 0.5) * Math.PI);
-    y += Math.sin(bobPh) * 0.03 * ramp * effort;
+    const impact = clamp((t-2.55)/.4);
+    y -= .34*Math.sin(Math.PI*Math.sqrt(impact))*(1-impact*.45);
+    x += s*.055*Math.sin(bobPh*.5)*ramp*effort;
+    y += -Math.cos(bobPh*2) * 0.04 * ramp * effort;
     camera.position.set(x, y, z);
 
     // look at the door, turn to face the train's direction, look back once, then front again
@@ -114,6 +123,11 @@ export function createEnding3({ scene, camera, darkness, outside, hideEls = [] }
     camera.rotation.y = yawA + wrap(0 - yawA) * kB + s * 3.0 * back;
     camera.rotation.x = lerp(from.pitch, 0, kA) - 0.06 * kC;
     camera.rotation.z = lerp(from.roll, 0, kA) + s * TILT * Math.sin(clamp((t - 0.8) / 1.8) * Math.PI);
+
+    camera.rotation.x -= .22*Math.sin(impact*Math.PI);
+    camera.rotation.z += .026*Math.sin(bobPh*.5)*effort;
+    camera.fov = 70 + 6*ramp - 8*back - 27*slow;
+    camera.updateProjectionMatrix();
 
     // ----- the Darkness (the front of the figure is +z when its rotation is 0) -----
     if (phase === 0 && t >= T_GHOST1) {
@@ -129,20 +143,24 @@ export function createEnding3({ scene, camera, darkness, outside, hideEls = [] }
       putGhost(s * 2.9, z - FAR_DIST, 0);                   // straight ahead of him, facing him
     }
     if (phase === 1 || phase === 3) {
-      darkness.group.position.z += trainSpeed * dt;         // it stands on the ground, which slides with the train
+      const approach = phase===3 ? smooth((t-9.8)/1.7) : 0;
+      darkness.group.position.z += trainSpeed * dt;
+      darkness.group.rotation.y = Math.atan2(x-darkness.group.position.x,z-darkness.group.position.z);
+      darkness.setPose({lean:.16*approach,flare:1+approach*1.4,armX:[-.1-.65*approach,-.12-.8*approach]});         // it stands on the ground, which slides with the train
     }
   }
 
   function update(rawDt) {
-    if (!active) return;
+    if (!active || t>T_CARD) return;
     const dt = Math.min(rawDt, 0.05);
     t += dt;
     trainSpeed = (info.v0 || 0) * lerp(1, 0.6, smooth(t / 8)); // the train keeps going, slowly
     shot(dt);
+    music.tick(t,bobPh);
     // the text shows slowly, stays, then goes away as the screen fades to black
     textEl.style.opacity = (smooth((t - T_TEXT) / 1.2) * (1 - smooth((t - T_BLACK) / 1.0))).toFixed(3);
     fadeEl.style.opacity = smooth((t - T_BLACK) / 1.5).toFixed(3);
-    if (t > T_CARD) cardEl.style.display = 'flex';
+    if (t > T_CARD) { music.stop(); cardEl.style.display = 'flex'; }
   }
 
   return {
