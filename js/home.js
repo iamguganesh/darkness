@@ -1,3 +1,4 @@
+import { stainedGlass } from './blood.js';
 // ============================================================================
 //  home.js : the home screen (landscape)
 //  Title soaked in blood: streaks running down the letters, spatter, and real
@@ -11,9 +12,9 @@
 const TITLE_TOP = 'ESCAPE';
 const TITLE_MID = 'from';
 const TITLE_MAIN = 'DARKNESS';
-const TAGLINE = 'Eight cars. Three ways out.';
-const DRIP_TOP = ['C', 'P'];          // letters of ESCAPE that bleed
-const DRIP_MAIN = ['R', 'K', 'S'];    // letters of DARKNESS that bleed  ("from" never bleeds)
+const TAGLINE = 'No one gets off at the last stop.';
+const DRIP_TOP = ['E', 'C', 'P'];          // letters of ESCAPE that bleed
+const DRIP_MAIN = ['D','A','R','K','N','E','S'];    // letters of DARKNESS that bleed  ("from" never bleeds)
 function getGfx() { try { return localStorage.getItem('gfx'); } catch (e) { return null; } }
 // the endings the player has found (saved by main.js under the same key)
 function getEndings() {
@@ -299,9 +300,9 @@ function buildWord(text, cls, baseDelay = 0, step = 0.08) {
 //  live drips   : swell into a heavy bead, run down with a stop-start crawl, thin out, and
 //                 often let a droplet fall off the end (it accelerates and stretches)
 //  sources      : the bleeding letters of ESCAPE / DARKNESS and the two blades of the sword
-function startBlood(wrap, canvas, wordEls, swordEl) {
+function startBlood(wrap, canvas, wordEls, swordEl, quality) {
   const g = canvas.getContext('2d');
-  const low = getGfx() === 'low';
+  const low = quality === 'low';
   const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   let W = 1, H = 1, S = 100, dpr = 1;
   let words = [], letters = [], sources = [], drips = [], drops = [], layer = null;
@@ -343,7 +344,7 @@ function startBlood(wrap, canvas, wordEls, swordEl) {
   }
 
   function splatter(x, word) {
-    const nC = low ? 2 : 3, n = low ? 10 : 30;
+    const nC = low ? 2 : 3, n = low ? 50 : 115;
     const top = word.baseline - word.capH;
     const centers = [];
     for (let i = 0; i < nC; i++) centers.push({ x: rand(word.x0, word.x1), y: rand(top, word.baseline), a: rand(0, 6.283) });
@@ -353,7 +354,7 @@ function startBlood(wrap, canvas, wordEls, swordEl) {
       const ang = c.a + rand(-1.2, 1.2);
       const px = c.x + Math.cos(ang) * dist, py = c.y + Math.sin(ang) * dist * 0.7;
       if (px < 2 || px > W - 2 || py < 1 || py > H - 2) continue;
-      const r = Math.max(0.5, word.fs * 0.022 * (1 - dist / word.fs) * rand(0.5, 1.2));
+      const r = Math.max(0.5, word.fs * 0.032 * (1 - dist / word.fs) * rand(0.5, 1.2));
       x.save(); x.translate(px, py); x.rotate(ang);
       x.fillStyle = 'rgba(80,3,8,.95)';
       x.beginPath(); x.ellipse(0, 0, r * rand(1.2, 2.2), r, 0, 0, 6.283); x.fill();
@@ -396,14 +397,19 @@ function startBlood(wrap, canvas, wordEls, swordEl) {
     }
     const f = d.src.fs;
     d.f = f; d.x = c.x; d.y0 = c.y;
-    d.tw = f * rand(0.017, 0.03);          // trail width
+    d.tw = f * rand(0.022, 0.041);          // trail width
     d.r = d.tw * rand(1.5, 2.1);           // bead radius
-    d.maxLen = f * rand(0.25, 0.85);
+    d.maxLen = f * rand(0.2, 0.65);
     d.vmax = f * rand(0.3, 0.55);
-    d.swell = rand(3, 7);
+    d.swell = rand(1, 3);
     d.ph = rand(0, 6.283);
     d.state = 'wait'; d.t = first ? rand(0, 5) : rand(0.5, 4);
     d.len = 0; d.rr = 0; d.alpha = 1; d.rest = rand(4, 9);
+    if (first) {
+      d.state = 'run';
+      d.len = d.maxLen * rand(.15,.9);
+      d.rr = d.r*.8;
+    }
     if (reduce) { d.state = 'rest'; d.len = d.maxLen * rand(0.5, 1); d.rr = d.r * 0.8; d.rest = 1e9; }
   }
 
@@ -514,7 +520,11 @@ function startBlood(wrap, canvas, wordEls, swordEl) {
 
   function frame(now) {
     if (dead) return;
-    const dt = Math.min(0.05, (now - last) / 1000);
+    if (now-last < (low ? 63 : 31)) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    const dt = Math.min(.1, (now-last)/1000);
     last = now;
     draw(dt);
     raf = requestAnimationFrame(frame);
@@ -542,7 +552,7 @@ function startBlood(wrap, canvas, wordEls, swordEl) {
     const wr = wrap.getBoundingClientRect();
     const last = wordEls[wordEls.length - 1];
     S = parseFloat(getComputedStyle(last.el).fontSize) || 100;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, low ? 1 : 2);
     W = Math.max(1, Math.round(wrap.clientWidth));
     H = Math.max(1, Math.round(wrap.clientHeight + S * 1.05));   // room under everything for drips and falling drops
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
@@ -652,7 +662,7 @@ function mountFullscreenPill() {
 }
 
 // ============================================================================
-export function createHome({ onPlay = null, onIntro = null } = {}) {
+export function createHome({ onPlay = null, onIntro = null, quality = 'medium' } = {}) {
   const style = document.createElement('style');
   style.textContent = CSS + `
 .hm-root{background:#04090e url("./train.webp") 70% center/cover no-repeat}
@@ -662,18 +672,22 @@ export function createHome({ onPlay = null, onIntro = null } = {}) {
 .hm-top{font-size:min(4vw,7vh)}
 .hm-mid{color:#ed6565;font-size:min(2vw,4vh)}
 .hm-main{font-size:min(8.1vw,14vh)}
-.hm-red{background-image:linear-gradient(#fff,#ccd4d7 50%,#75838d);filter:none}
+.hm-red{background-size:100% 100%;background-image:linear-gradient(#fff,#ccd4d7 50%,#75838d);filter:none}
+.hm-main .hm-red{background-size:100% 100%;background-image:linear-gradient(#fff9e9 19%,#e6beb1 45%,#ca4337 57%,#940310 75%,#450106 93%);-webkit-text-stroke:.35px #f3b8a766}
+.hm-title{filter:drop-shadow(0 4px 7px #000)}
+.hm-blood{transition:none}
+.hm-vig{box-shadow:inset 0 0 11vw #140001}
 .hm-beam,.hm-main::after{display:none}
 .hm-sword{width:41vw;overflow:hidden}
 .hm-tag,.hm-ends,.hm-menu,.hm-foot{opacity:1;color:#b6c4ce}
-.hm-tag{font:500 clamp(10px,1.2vw,17px) system-ui;letter-spacing:.19em;color:#f2eae1}
+.hm-tag{font:500 clamp(10px,1.2vw,17px) system-ui;letter-spacing:.13em;color:#f2eae1}
 .hm-menu{pointer-events:auto;display:grid;grid-template-columns:1fr 1fr;width:40vw;gap:1.2vh 1vw}
 .hm-btn{font:600 clamp(10px,1.07vw,17px) system-ui;letter-spacing:.12em;padding:1.6vh 0;clip-path:none;background:#071016cc}
 .hm-btn::before{box-shadow:inset 0 0 0 1px #84959e66}
 .hm-play{grid-column:span 2;background:linear-gradient(100deg,#871319,#be2328,#871319);font:700 clamp(15px,1.7vw,25px) Georgia,serif;letter-spacing:.3em}
 .hm-btn:focus-visible,.hm-btn:hover{background-color:#592126;outline:1px solid #ffe6d9;outline-offset:2px}
 .hm-foot{right:46%}
-@media(max-width:760px){.hm-btn{letter-spacing:.04em}.hm-menu{width:48vw}.hm-tag{letter-spacing:.09em}}
+@media(max-width:760px){.hm-btn{letter-spacing:.04em}.hm-menu{width:48vw}.hm-tag{letter-spacing:.04em;font-size:1.9vw}}
 `;
   document.head.appendChild(style);
 
@@ -733,14 +747,15 @@ export function createHome({ onPlay = null, onIntro = null } = {}) {
   menu.className = 'hm-menu';
   const playBtn = document.createElement('button');
   playBtn.className = 'hm-btn hm-play';
-  playBtn.textContent = 'Play';
+  playBtn.textContent = 'Board the train';
   const fsBtn = document.createElement('button');
   fsBtn.className = 'hm-btn';
   fsBtn.textContent = 'Fullscreen';
   const gfxBtn = document.createElement('button');
   gfxBtn.className = 'hm-btn';
+  gfxBtn.title = 'Graphics quality';
   const GFX_ORDER = ['auto', 'low', 'medium', 'high'];
-  const gfxLabel = () => `Graphics: ${getGfx() || 'auto'}`;
+  const gfxLabel = () => getGfx() ? `Graphics: ${getGfx()}` : `Auto · ${quality}`;
   gfxBtn.textContent = gfxLabel();
   gfxBtn.addEventListener('click', () => {
     const cur = getGfx() || 'auto';
@@ -771,18 +786,18 @@ export function createHome({ onPlay = null, onIntro = null } = {}) {
   rot.className = 'hm-rot';
   rot.innerHTML = '<i></i><div>Rotate your phone<br>to play</div>';
 
-  root.append(vig, stage, foot, rot);
+  root.append(vig, stainedGlass(quality), stage, foot, rot);
 
   document.body.appendChild(root);
 
 
-  const reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
   root.classList.add('hm-ready');
   bloodCanvas.classList.add('hm-bloodin');
-  const stopBlood = reduceMotion ? () => {} : startBlood(
+  const stopBlood = startBlood(
     titleWrap, bloodCanvas,
     [{ el: top, bleed: DRIP_TOP, k: 1.3 }, { el: main, bleed: DRIP_MAIN, k: 1 }],
-    sword
+    sword, quality
   );
   let gone = false;
   const goFullscreen = () => enterFullscreen();

@@ -32,10 +32,13 @@ function detectQuality() {
     const saved = localStorage.getItem('gfx');
     if (QUALITY_PRESETS[saved]) return saved;
   } catch (e) { /* storage blocked: use the automatic choice */ }
-  const mem = navigator.deviceMemory || 8;                            // Chrome reports memory in GB (8 = plenty or unknown)
-  if (!isMobile) return mem <= 2 ? 'low' : mem <= 4 ? 'medium' : 'high';   // small laptops and Chromebooks start lower
-  const weak = mem <= 3 || (navigator.hardwareConcurrency || 4) <= 4;
-  return weak ? 'low' : 'medium';                                     // phones never start on high
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory;
+  const pixels = innerWidth * innerHeight * Math.min(2, devicePixelRatio) ** 2;
+  if (mem <= 2 || cores <= 2 || (isMobile && (cores <= 4 || mem <= 3))) return 'low';
+  if (cores <= 4 || mem <= 4 || pixels > 6500000) return 'medium';
+  if (isMobile && (cores < 8 || !mem || pixels > 3200000)) return 'medium';
+  return 'high';
 }
 
 const gfx = detectQuality();
@@ -4632,27 +4635,34 @@ resize();
 
 // if the frame rate stays low, render at a lower resolution
 
+let stableWindows = 0;
 let fpsFrames = 0;
 let fpsTime = 0;
 let fpsWarm = 0;   // seconds since the game started drawing
 function adaptQuality(rawDt) {
-  if (rawDt > 0.25) return;                 // ignore pauses (tab switch, shader compile)
+  if (document.hidden || rawDt <= 0 || rawDt > 1) return;
   fpsWarm += rawDt;
-  if (fpsWarm < 6) return;                  // let the game settle first
+  if (fpsWarm < 2) return;
   fpsFrames++;
   fpsTime += rawDt;
-  if (fpsTime < 3) return;
+  if (fpsTime < 2) return;
   const fps = fpsFrames / fpsTime;
   fpsFrames = 0;
   fpsTime = 0;
-  const target = Q.fps30 ? 24 : 28;
-  if (fps >= target) return;
-  if (pixelRatio > MIN_PIXEL_RATIO) {
-    pixelRatio = Math.max(MIN_PIXEL_RATIO, pixelRatio - 0.25);
-    resize();
-  } else {
-    lagMode = true;                         // last resort: the torch glow goes off and the blur effects stop
-  }
+  const previous = pixelRatio;
+  // Require three stable windows before restoring detail. This avoids rapid cycling.
+  if (fps < (Q.fps30 ? 23 : 32)) {
+    stableWindows = 0;
+    if (pixelRatio > MIN_PIXEL_RATIO) pixelRatio = Math.max(MIN_PIXEL_RATIO, pixelRatio - .2);
+    else lagMode = true;
+  } else if (fps >= (Q.fps30 ? 28 : 51)) {
+    if (++stableWindows >= 3) {
+      stableWindows = 0;
+      if (lagMode) lagMode = false;
+      else pixelRatio = Math.min(MAX_PIXEL_RATIO, pixelRatio + .1);
+    }
+  } else stableWindows = 0;
+  if (previous !== pixelRatio) resize();
 }
 
 // ---------- Sound (made with code, no audio files) ----------
@@ -5296,8 +5306,8 @@ function startIntro() {
 
 // home screen (not shown when ?skip is in the URL)
 if (!skipParam) {
-  import('./home.js').then(({ createHome }) =>
-    createHome({ onPlay: () => (FAST_START ? startGame() : startIntro()), onIntro: startIntro })
+  import('./home.js?v=3').then(({ createHome }) =>
+    createHome({ quality: gfx, onPlay: () => (FAST_START ? startGame() : startIntro()), onIntro: startIntro })
   );
 }
 
