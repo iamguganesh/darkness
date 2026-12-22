@@ -1,3 +1,4 @@
+import { createHunter } from './pursuit.js';
 import { carriageSound } from './carriageSound.js';
 import { createAmbush } from './ambush.js';
 import { createScore } from './score.js';
@@ -413,6 +414,7 @@ const sideLeafMat = new THREE.MeshStandardMaterial({ color: 0x4a525c, roughness:
 selfLit(sideLeafMat, carBrightU);
 
 const POLES = [-10, -5, 0, 5, 10];
+const hunter = createHunter(POLES);
 buildCompartment();
 bakeCompartment();
 
@@ -1287,13 +1289,13 @@ function brokenDoorSide(x) {
 
 // the Darkness stands in the doorway of a broken door that has no light near it, and you step back
 function blockDoorway(side) {
-  if (exitMsgCool > 0) return;
+  if (exitMsgCool > 0 || hunt?.breach || chase.on || fa.phase !== 'idle') return;
   exitMsgCool = 3.5;
   darkness.attachTo(compartment);
   darkness.group.position.set(side * 2.7, 0, SIDE_DOOR_Z);
   darkness.group.rotation.y = -side * Math.PI / 2;      // it faces you
   darkness.setForced(true);
-  setTimeout(() => { if (!playerCaught) darkness.setForced(false); }, 1300);
+  setTimeout(() => { if (!hunt?.shown && !hunt?.breach && !chase.on && fa.phase === 'idle' && !playerCaught && !kill.on && !ending3.active) darkness.setForced(false); }, 1300);
   huntFlash = 0.4;                                      // a flash of light shows it
   tunnelLight.position.set(side * 5, 2.2, SIDE_DOOR_Z);
   thudSound(0.6);
@@ -1517,13 +1519,19 @@ function placeGhostNearPlayer() {
   thudSound(0.2 + 0.3 * threat);                                     // a low thump as the light hits it
 }
 
+// Background appearances must never move the actor during a committed attack.
+function encounterActive() {
+  return huntActive() || chase.on || fa.phase !== 'idle' || stalk.active ||
+    dark.phase === 'back' || kill.on || playerCaught;
+}
+
 function updateTunnelLights(t) {
   if (t >= nextSweep) {
     sweepStart = t;
     const gap = rand(TUNNEL.intervalMin, TUNNEL.intervalMax); // time until the next light
     tunnelUntil = t + gap + 0.5;
 
-      if (!huntActive()) {                                       // while the hunt runs in this compartment, the tunnel-light ghost waits
+      if (!encounterActive()) {
         darkness.nextLight();                                    // maybe show the shadow, one step closer than last time
         if (rescueOn && !rescueArrived && darkness.shown) placeGhostNearPlayer();
       }
@@ -1816,13 +1824,13 @@ const HUNT_X = [9, 6.2, 4.2, 2.7, 1.2]; // how far from the centre line it stand
 const HUNT_NEAR = 5;                     // it only comes while you stand within this many metres of the broken door
 const HUNT_SHOW = 1.3;                   // seconds it stays in view each time
 const CANDLE_SAFE_R = 4.5;               // a lit candle keeps it away from this many metres around the door
-let hunt = null;                         // { car, side, stage, timer, shown }
+let hunt = null;
 let huntFlash = 0;
 let playerCaught = false;
 
 function startHunt(car, side) {
   if (hunt) return;                      // one broken door is enough
-  hunt = { car, side, stage: -1, timer: 2.5, shown: 0 };
+  hunt = { car, side, stage: -1, timer: 2.5, shown: 0, breach: false };
   thudSound(0.4);
 }
 
@@ -1887,6 +1895,13 @@ function updateHunt(dt) {
 
   // it only comes while you stand near the broken door, and it keeps away from a lit candle
   if (!near || safe) {
+    if (hunt.breach) {
+      hunt.breach = false;
+      hunt.timer = 3;
+      hunt.stage = 1;
+      warnEl.style.display = 'none';
+      endStalker();
+    }
     if (hunt.shown > 0) { hunt.shown = 0; darkness.setForced(false); }
     if (safe) {
       hunt.stage = -1;                           // when the candle dies, it starts again from far away
@@ -1895,12 +1910,23 @@ function updateHunt(dt) {
     return;
   }
 
+  if (chase.on || fa.phase !== 'idle' || kill.on) return;
+  if (hunt.breach) {
+    hunt.timer -= dt;
+    const distance = pursue(dt, 3.3, hunt.timer > 0 ? 1.1 : 0);
+    if (hunt.timer <= 0 && distance < 1.05) {
+      warnEl.style.display = 'none';
+      startKill(['guillotine', 'impale', 'lunge']);
+    }
+    return;
+  }
   if (hunt.shown > 0) {
     hunt.shown -= dt;
     if (hunt.shown <= 0) darkness.setForced(false);
     return;
   }
-  hunt.timer -= dt;
+  // It advances faster while the opening is out of sight.
+  hunt.timer -= dt * (lookingAt(doorX, 1.35, SIDE_DOOR_Z, .68) ? .74 : 1.14);
   if (hunt.timer > 0) return;
 
   // it appears again, one stop closer
@@ -1914,7 +1940,15 @@ function updateHunt(dt) {
   huntFlash = 0.4;                                        // a flash of light shows it
   tunnelLight.position.set(hunt.side * 5, 2.2, SIDE_DOOR_Z);
   thudSound(0.3 + 0.1 * hunt.stage);
-  if (hunt.stage >= HUNT_X.length - 1) startKill(['guillotine', 'impale', 'lunge']); // the last stop is inside the aisle
+  if (hunt.stage >= HUNT_X.length - 1) {
+    hunt.breach = true;
+    hunt.timer = 1.65;
+    hunt.shown = 0;
+    hunter.begin(playerX, playerZ);
+    warnEl.textContent = 'Get away from the door!';
+    warnEl.style.display = 'block';
+    swordClang(.55);
+  }
 }
 
 // ---------- The stalker: the Darkness shows up in front, behind, left or right of you ----------
@@ -1946,17 +1980,18 @@ function showStalker(side) {
 
 function endStalker() {
   ambush.stop();
+  darkness.resetPose();
   stalk.active = false;
   darkness.setForced(false);
   darkness.group.rotation.y = 0;
   darkness.group.position.x = 0.35;
-  if (!rescueOn) darkness.attachTo(cars['-1'][0]);   // back to its normal place
+  if (!rescueOn || rescueArrived) darkness.attachTo(cars['-1'][0]);   // back to its normal place
 }
 
 function updateStalker(dt) {
   updateWatch(dt);
   updateChase(dt);
-  if (chase.on || fa.phase !== 'idle') return;         // while the warning runs, the random appearances wait
+  if (chase.on || fa.phase !== 'idle' || kill.on || dark.phase !== 'idle') return;
   if (playerCaught || huntActive()) {
     if (stalk.active) endStalker();
     return;
@@ -2097,9 +2132,9 @@ function escalatedScare() {
 }
 
 // ---------- Warning: you walk one way without looking around ----------
-const WARN_STEP = 1.5;    // seconds between ! , !! and !!!
-const WARN_DIST = [7, 4.5, 2.3];   // how far behind you it is at each warning
-const chase = { on: false, stage: 0, timer: 0, dx: 0, dz: 1, scale: 1, unseen: 0, yawRef: 0, lastX: 0, lastZ: 0, cool: 0, need: 10 };
+const WARN_STEP = 1.5;    // time to react after the final warning
+const SPAWN_DISTANCE = 7;
+const chase = { turnBias: 0, on: false, stage: 0, timer: 0, car: 0, elapsed: 0, beat: 0, unseen: 0, yawRef: 0, lastX: 0, lastZ: 0, cool: 0, need: 10 };
 
 const warnEl = document.createElement('div');
 warnEl.style.cssText =
@@ -2109,61 +2144,96 @@ document.body.appendChild(warnEl);
 
 // counts how long you walk without turning your view
 function updateWatch(dt) {
-  if (stalk.active || chase.on || playerCaught || huntActive() || fa.phase !== 'idle') return;
+  const noise = hunter.listen(dt);
+  if (kill.on || dark.phase !== 'idle' || win.on || stalk.active || chase.on || playerCaught || huntActive() || fa.phase !== 'idle') return;
   if (chase.cool > 0) { chase.cool -= dt; chase.lastX = playerX; chase.lastZ = playerZ; return; }
   const moved = Math.hypot(playerX - chase.lastX, playerZ - chase.lastZ);
   chase.lastX = playerX;
   chase.lastZ = playerZ;
   if (moved > 1) { chase.unseen = 0; return; }                   // you changed compartment
-  if (Math.abs(yaw - chase.yawRef) > 1.0) { chase.unseen = 0; chase.yawRef = yaw; }   // you turned
-    if (moved / dt > 0.8 || rescueOn) chase.unseen += dt;          // walking, or waiting for help
-  const torchSafe = torchOn && !(rescueOn && rescueProgress() > 0.5);   // late in the wait, the torch no longer protects
-  if (torchSafe) { chase.unseen = 0; return; }
-  if (chase.unseen >= chase.need * (1 - 0.5 * rescueProgress())) startChase();   // sooner as help gets closer
+  const turn = Math.atan2(Math.sin(yaw-chase.yawRef),Math.cos(yaw-chase.yawRef));
+  if (Math.abs(turn) > 1) {
+    chase.turnBias = .55*chase.turnBias + .45*Math.sign(turn);
+    chase.unseen = 0;
+    chase.yawRef = yaw;
+  }
+  if (moved > dt*.8 || rescueOn) chase.unseen += dt * (1 + .55*noise);
+  else chase.unseen = Math.max(0, chase.unseen + dt*(1.7*noise-.8));
+  if (anyLight()) { chase.unseen = 0; return; }
+  if (chase.unseen >= chase.need * (1 - 0.5 * rescueProgress())) {
+    // Favour the shoulder the player checks less often.
+    startChase(.65*chase.turnBias + rand(-.16,.16));
+  }
 }
 
 // angle: 0 = behind you, Math.PI = in front, Math.PI/2 = your right, -Math.PI/2 = your left
 function startChase(angle = 0, scale = 1) {
+  if (kill.on || playerCaught || huntActive() || dark.phase !== 'idle' ||
+      stalk.active || win.on || fa.phase !== 'idle' || ending.active || ending2.active || ending3.active) return;
   chase.on = true;
   chase.stage = 0;
   chase.timer = 0;
-  chase.dx = Math.sin(yaw + angle);    // locked at this moment
-  chase.dz = Math.cos(yaw + angle);
-  chase.scale = scale;                 // side attacks start closer, because the aisle is narrow
+  chase.car = carIndex;
+  chase.elapsed = 0;
+  chase.beat = rand(1.42,1.72);
+  hunter.begin(playerX, playerZ);
+  const d = SPAWN_DISTANCE * scale;
+  let x = Math.max(-1, Math.min(1, playerX + Math.sin(yaw+angle)*d));
+  let z = Math.max(-11.6, Math.min(11.6, playerZ + Math.cos(yaw+angle)*d));
+  if (Math.hypot(x-playerX,z-playerZ) < 1.45) {
+    // A wall is behind the player. Approach from the open side instead.
+    x = playerX > 0 ? -.92 : .92;
+    z = playerZ + (playerZ > 0 ? -1.8 : 1.8);
+  }
   darkness.attachTo(compartment);
+  darkness.group.position.set(x,0,z);
   darkness.setForced(true);
+}
+
+// One moving actor for all attacks. Its posture and sword sounds follow actual speed.
+let nextGlide = 0;
+function pursue(dt, pace, standOff = 0) {
+  const g = darkness.group.position;
+  const speed = hunter.move(g, playerX, playerZ, dt, pace, standOff);
+  const dx = playerX-g.x, dz = playerZ-g.z;
+  const distance = Math.hypot(dx,dz);
+  const effort = Math.min(1,speed/5);
+  const reach = Math.max(0,1-distance/3);
+  darkness.group.rotation.y = Math.atan2(dx,dz);
+  darkness.setPose({lean: .24*effort, flare: 1+effort+reach,
+    armX: [-.12-reach*1.23, -.12-effort*.5], shake: .008*reach});
+  if (speed > .55 && gameTime >= nextGlide) {
+    nextGlide = gameTime + .62 - effort*.35;
+    floatSound(Math.max(.13,.82-distance*.084), (-dx*Math.cos(yaw)+dz*Math.sin(yaw))/Math.max(1,distance));
+  }
+  return distance;
 }
 
 function updateChase(dt) {
   if (!chase.on || playerCaught) return;
-
-    let stepped = false;
-    chase.timer -= dt;
-    if (chase.timer <= 0) {
-    if (chase.stage >= 3) { failChase(); return; }               // you did not turn: it kills you
+  const g = darkness.group.position;
+  if (carIndex !== chase.car || huntActive() || anyLight()) {
+    repelChase(g.x,g.z);
+    return;
+  }
+  chase.elapsed += dt;
+  chase.timer -= dt;
+  if (chase.stage < 3 && chase.timer <= 0) {
     chase.stage++;
-    stepped = true;
-    chase.timer = WARN_STEP;
+    chase.timer = chase.stage === 3 ? WARN_STEP : chase.beat;
     warnEl.textContent = 'Darkness approaching' + '!'.repeat(chase.stage);
     warnEl.style.display = 'block';
-    thudSound(0.2 + 0.15 * chase.stage);
-    swordScrape(0.7, 0.08 + 0.07 * chase.stage);
-    if (chase.stage === 3) swordClang(0.5);
+    thudSound(.2 + .15*chase.stage);
+    swordScrape(.7, .08 + .07*chase.stage);
+    if (chase.stage === 3) swordClang(.5);
+    tunnelLight.position.set(g.x, 2.2, g.z);
+    huntFlash = .3;
   }
-
-  // it follows you from behind, a bit closer each warning
-  const d = WARN_DIST[chase.stage - 1] * chase.scale;
-  const gx = Math.max(-1.0, Math.min(1.0, playerX + chase.dx * d));
-  const gz = Math.max(-11.6, Math.min(11.6, playerZ + chase.dz * d));
-  darkness.group.position.set(gx, 0, gz);
-  darkness.group.rotation.y = Math.atan2(playerX - gx, playerZ - gz);
-
-  // you turned and looked at it: it backs away
-   // a flash shows you where it is each time it comes closer
-  if (stepped) { tunnelLight.position.set(gx, 2.2, gz); huntFlash = 0.3; }
-
-  // any light (torch, compartment lights, engine light, lit candle) or looking straight at it makes it back away
-  if (anyLight() || lookingAt(gx, 1.0, gz, 0.7)) repelChase(gx, gz);
+  const strike = chase.stage === 3 && chase.timer <= 0;
+  const gap = chase.stage === 1 ? 3.8 : chase.stage === 2 ? 2.1 : 1.25;
+  const distance = pursue(dt, 1.2+chase.stage*1.5, strike ? 0 : gap);
+  if (lookingAt(g.x,1.45,g.z,.7) || chase.elapsed > 7) repelChase(g.x,g.z);
+  else if (strike && distance < .98) failChase();
 }
 
 // ---------- Holding a pole: it may come from any side, so you must look around ----------
@@ -2193,7 +2263,7 @@ function updateGripWatch(dt) {
 
   // pick a side that has room (0 = behind, PI = front, PI/2 = right, -PI/2 = left)
   const sides = [[0, 1], [Math.PI, 1], [Math.PI / 2, GRIP_SIDE_SCALE], [-Math.PI / 2, GRIP_SIDE_SCALE]]
-    .filter(([a, s]) => Math.abs(playerZ + Math.cos(yaw + a) * WARN_DIST[0] * s) <= 11.6);
+    .filter(([a, s]) => Math.abs(playerZ + Math.cos(yaw + a) * SPAWN_DISTANCE * s) <= 11.6);
   if (!sides.length) return;
   const [angle, scale] = sides[Math.floor(Math.random() * sides.length)];
   startChase(angle, scale);
@@ -2251,6 +2321,7 @@ let stepDist = 0;
 let stepFoot = false;
 
 function footstep(run = false) {
+  hunter.hear(run ? .14 : .055);
   if (!audioCtx || !hissBuffer) return;
   const now = audioCtx.currentTime;
   stepFoot = !stepFoot;
@@ -2325,7 +2396,9 @@ const kills = createKills({
 // starts a kill. kinds = the list it may choose from: 'lunge', 'loom', 'guillotine', 'impale', 'swallow'
 function startKill(kinds) {
   if (playerCaught || journey.state === 'crashed') return;
+  warnEl.style.display = 'none';
   ambush.stop();
+  darkness.resetPose();
   stalk.active = false;
   darkness.attachTo(compartment);
   const g = darkness.group.position;
@@ -3106,7 +3179,7 @@ function updateWindowFigure(dt) {
 }
 
 // ---------- Front attack: too long in the dark and it comes straight at you ----------
-const fa = { phase: 'idle', t: 0, dark: 0, need: 8, cool: 0, car: 0, ux: 0, uz: -1, step: 0, everTorch: false, door: false, doorZ: 0 };
+const fa = { phase: 'idle', t: 0, dark: 0, need: 8, cool: 0, car: 0, everTorch: false, door: false };
 const WARN_FRONT = 1.5;       // seconds you have to turn a light on
 const RUN_SECONDS = 5;        // seconds you must run when you have no torch
 const GHOST_RUN_SPEED = 4.0;  // m/s
@@ -3121,7 +3194,7 @@ function frontSpot(dist) {
   if (Math.abs(z) > 11.6) return null;
   const x = Math.max(-1, Math.min(1, playerX + fx * dist));
   if (Math.hypot(x - playerX, z - playerZ) < dist * 0.6) return null;   // you look sideways: not enough room
-  return [x, z, fx, fz];
+  return [x, z];
 }
 
 function endFront() {
@@ -3164,7 +3237,7 @@ function updateFront(dt) {
     const busy = chase.on || huntActive() || dark.phase !== 'idle' || stalk.active || win.on ||
       !fa.everTorch || fa.cool > 0;
     if (busy) return;
-    fa.dark += dt;
+    fa.dark += dt * (1 + .55*hunter.listen(0));
     if (fa.dark < fa.need) return;
 
     const usable = hasTorch && batterySeconds > 0;
@@ -3174,9 +3247,7 @@ function updateFront(dt) {
     fa.car = carIndex;
     fa.door = false;
     fa.t = 0;
-    fa.ux = spot[2];
-    fa.uz = spot[3];
-    fa.step = 0;
+    hunter.begin(playerX, playerZ);
     darkness.attachTo(compartment);
     darkness.group.position.set(spot[0], 0, spot[1]);
     darkness.group.rotation.y = Math.atan2(playerX - spot[0], playerZ - spot[1]);
@@ -3193,41 +3264,26 @@ function updateFront(dt) {
   }
 
   // the attack is running
-  if (carIndex !== fa.car) { endStalker(); endFront(); return; }   // you left the compartment: it gives up
+  if (carIndex !== fa.car || huntActive()) { endStalker(); endFront(); return; }   // you left the compartment: it gives up
   fa.t += dt;
   if (anyLight()) { repelFront(); return; }                        // a light turned on: it vanishes
 
-  const g = darkness.group.position;
-    if (fa.phase === 'warn') {
-    if (fa.door) {
-      g.x = 0;
-      g.z = fa.doorZ - Math.sign(fa.doorZ) * 1.2 * Math.min(1, fa.t / WARN_FRONT);   // it steps out of the doorway
-    } else {
-      const d = 5 - 2 * Math.min(1, fa.t / WARN_FRONT);            // it creeps closer, 5 m to 3 m
-      g.x = Math.max(-1, Math.min(1, playerX + fa.ux * d));
-      g.z = Math.max(-11.6, Math.min(11.6, playerZ + fa.uz * d));
+  if (fa.phase === 'warn') {
+    pursue(dt, fa.door ? 1 : 1.55, 1.3);
+    if (fa.t >= WARN_FRONT) {
+      fa.phase = 'run';
+      fa.t = 0;
+      swordClang(.48);
+      warnEl.textContent = 'RUN!';
     }
-    darkness.group.rotation.y = Math.atan2(playerX - g.x, playerZ - g.z);
-    if (fa.t >= WARN_FRONT) failFront();                           // too late
     return;
   }
 
-  // run: it charges at you down the aisle
-  const dx = playerX - g.x;
-  const dz = playerZ - g.z;
-  const d = Math.hypot(dx, dz) || 1;
-  g.x = Math.max(-1, Math.min(1, g.x + (dx / d) * GHOST_RUN_SPEED * dt));
-  g.z = Math.max(-11.6, Math.min(11.6, g.z + (dz / d) * GHOST_RUN_SPEED * dt));
-  darkness.group.rotation.y = Math.atan2(playerX - g.x, playerZ - g.z);
-
-  fa.step -= dt;
-  if (fa.step <= 0) {                                              // it glides: air, cloth and sword tips on the floor
-    fa.step = 0.35;
-    floatSound(Math.max(0.2, 0.9 - d / 10));
-  }
-
-  if (d < 0.9) failFront();
-  else if (fa.t >= RUN_SECONDS) repelFront();                      // you ran far enough: it loses you
+  // Give the player time to turn when the door opens at arm's length.
+  const windingUp = fa.door && fa.t < .75;
+  const d = pursue(dt, windingUp ? 1 : GHOST_RUN_SPEED, windingUp ? 1.25 : 0);
+  if (!windingUp && d < .9) failFront();
+  else if (fa.t >= RUN_SECONDS) repelFront();
 }
 
 // ---------- Door ambush: a door slides open and it is standing there ----------
@@ -3242,9 +3298,8 @@ function maybeDoorAmbush(s) {
   const z = s * 11.8;                                     // in the doorway, at the end of your compartment
   fa.car = carIndex;
   fa.t = 0;
-  fa.step = 0;
+  hunter.begin(playerX, playerZ);
   fa.door = true;
-  fa.doorZ = z;
   darkness.attachTo(compartment);
   darkness.group.position.set(0, 0, z);
   darkness.group.rotation.y = Math.atan2(playerX, playerZ - z);
@@ -3260,9 +3315,12 @@ function maybeDoorAmbush(s) {
 }
 
 // the sound of something floating past: air, cloth, and sword tips ticking on the floor
-function floatSound(vol = 0.5) {
+function floatSound(vol = 0.5, pan = 0) {
   if (!audioCtx || !hissBuffer) return;
   const now = audioCtx.currentTime;
+  const out = audioCtx.createStereoPanner();
+  out.pan.value = pan;
+  out.connect(audioCtx.destination);
 
   const src = audioCtx.createBufferSource();      // a rush of air and cloth
   src.buffer = hissBuffer;
@@ -3274,7 +3332,7 @@ function floatSound(vol = 0.5) {
   g.gain.setValueAtTime(0.0001, now);
   g.gain.exponentialRampToValueAtTime(vol * 0.35, now + 0.15);
   g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
-  src.connect(lp).connect(g).connect(audioCtx.destination);
+  src.connect(lp).connect(g).connect(out);
   src.start(now);
   src.stop(now + 0.45);
 
@@ -3285,7 +3343,7 @@ function floatSound(vol = 0.5) {
   og.gain.setValueAtTime(0.0001, now);
   og.gain.exponentialRampToValueAtTime(vol * 0.4, now + 0.12);
   og.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
-  osc.connect(og).connect(audioCtx.destination);
+  osc.connect(og).connect(out);
   osc.start(now);
   osc.stop(now + 0.5);
 
@@ -3299,7 +3357,7 @@ function floatSound(vol = 0.5) {
     const tg = audioCtx.createGain();
     tg.gain.setValueAtTime(vol * 0.18, now + at);
     tg.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.03);
-    t.connect(hp).connect(tg).connect(audioCtx.destination);
+    t.connect(hp).connect(tg).connect(out);
     t.start(now + at);
     t.stop(now + at + 0.05);
   }
@@ -3701,7 +3759,7 @@ function updateRescue(dt) {
     // help arrives when the time is up AND the signal has been passed (the train is on the changed track)
     if (rescueTime < RESCUE_SECONDS || journey.state !== 'saved') return;
     rescueArrived = true;
-    darkness.attachTo(cars['-1'][0]);
+    if (!encounterActive()) darkness.attachTo(cars['-1'][0]);
     toast('Emergency arrived at the station');
     // a station is placed ahead in the dark, where the train will stop
     stationStopAt = outside.planStation(Math.max(230, (journey.speed * STOP_SECONDS) / 2 + ROLL_IN));
@@ -4004,6 +4062,7 @@ function nearEngineDoor() {
 function tryEngineDoor() {
   if (!nearEngineDoor() || !facingEngineDoor()) return false;
     if (hasHammer) {
+    hunter.hear(.36);
     doorHits++;
     shake = 0.3;
     thudSound(0.6);
@@ -4193,6 +4252,7 @@ function tryGlass(cx, cy) {
     const ws = rearCab.userData.windshield;
     const wh = raycaster.intersectObject(ws, false)[0];
     if (wh && wh.distance <= 2.4) {
+      hunter.hear(.36);
       rearGlassHits++;
       shake = 0.2;
       thudSound(0.45);
@@ -4219,6 +4279,7 @@ function tryGlass(cx, cy) {
   const id = hit.object.userData.breakId;
   const key = carIndex + ':' + id;
   const g = glassHits[key] || (glassHits[key] = { n: 0, need: 4 + Math.floor(Math.random() * 2) });
+  hunter.hear(.36);
   g.n++;
   shake = 0.2;
   thudSound(0.45);

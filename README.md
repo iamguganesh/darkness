@@ -64,14 +64,14 @@ A floating shadow with a horned skull, moving jaw, exposed ribs and two swords. 
 - Pale hooded shapes appear in the windows and vanish when you look at them
 
 **Ways it kills you (all end with its swords striking you)**
-1. **Chase from behind:** if you walk in one direction without looking around, it follows with `DARKNESS APPROACHING!`, `!!`, `!!!` (1.3 seconds each). Turn around and look at it to push it back. The torch stops the chase.
-2. **Front attack:** after 6 to 16 seconds without any light (once you have picked up the torch), it appears in front of you.
-   - Torch in hand: you have 1.5 seconds to turn a light on, or it kills you.
-   - No usable torch: `RUN!` for 5 seconds with a speed boost. If it reaches you, you die.
-3. **Door ambush:** about 15% of the time, when a door between compartments opens, it is standing in the doorway (same rules as the front attack).
-4. **Broken door hunt:** if you break a passenger door and stay near it without a lit candle, it comes closer in stages and kills you.
+The Darkness reacts to footsteps and hammer strikes. It varies its approach between a rush, a pause followed by a burst of speed, and an attempt to cut across your path. An attack must get within reach to kill you.
 
-**Gets worse during the rescue wait:** more appearances, sooner chases, and in the second half the torch no longer stops the chase.
+1. **Rear chase.** Watch both shoulders. It favours the side you check less often. Turn to face it, switch on a light, or reach the next car before it closes in. Three warnings precede the strike.
+2. **Front attack.** After you find the torch, staying in darkness can trigger a charge. With a working torch you get a 1.5-second warning. Switch on a light or outrun it for five seconds once the charge starts.
+3. **Door ambush.** Sometimes it waits behind a connecting door. Back away as the door opens and listen for the blades.
+4. **Broken passenger door.** It advances faster when you look away. A lit candle near the opening resets the hunt. If it gets inside, move more than five metres away from the broken door.
+
+During the rescue wait, the Darkness appears more frequently and starts chases sooner.
 
 ## Sound
 - Minimal train sound (rumble, clacks, engine, horn), all controlled by `TRAIN_VOL`
@@ -91,7 +91,7 @@ A floating shadow with a horned skull, moving jaw, exposed ribs and two swords. 
 - `TRAIN_VOL`: train loudness (0.3 is quiet, 0.08 almost silent, 1 is the old volume)
 - `STALK_TEST`: true = the Darkness appears every 4 seconds, for testing (keep false to play)
 - `GHOST_TEST`: true = the Darkness floats in front of you so you can look at it
-- `WARN_STEP`: seconds between each chase warning
+- `WARN_STEP`: seconds to react after the final warning
 - `WARN_FRONT`, `RUN_SECONDS`, `GHOST_RUN_SPEED`, `RUN_BOOST`: the front attack
 - `DOOR_CHANCE`: chance of a door ambush (use 1 to test)
 - `RESCUE_SECONDS`: how long the wait for help lasts
