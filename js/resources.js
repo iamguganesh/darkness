@@ -15,7 +15,8 @@ const CLUE_TEST = false;     // true = candle and lighter lie near your start
 const HAMMER_CAR = 3;        // compartment 4 (the first compartment is number 0)
 const HAMMER_RANDOM = false; // true = the hammer is in a random compartment
 
-const SEAT_SPOTS = [-10, -8.5, -7, -5.5, 5.5, 7, 8.5, 10];
+// Reserve the first seat ahead for the torch.
+const SEAT_SPOTS = [-10, -8.5, -7, 5.5, 7, 8.5, 10];
 const randomCar = (n) => Math.floor(Math.random() * n);
 const randomTurn = () => Math.random() * 6.28;
 
@@ -194,7 +195,7 @@ function buildDefs({ trainCars, startCar }) {
       dropChance: 0.5,
       floorY: 0.04,
       make: ({ marker }) => makeTorch(marker),
-      place: () => ({ car: startCar, x: 1.55, y: 0.53, z: 7, ry: 0.4 }), // on a seat, in your starting compartment
+      place: () => ({ car: startCar, x: 1.55, y: 0.53, z: -5.5, ry: 0.4 }), // on a seat, in your starting compartment
     },
 
 

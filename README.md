@@ -111,3 +111,14 @@ A faceless, legless, floating shadow with two swords. It is scared of light.
 - [x] Step 13: front attack (light or run), floating sounds, heartbeat
 - [x] Step 14: random door ambush
 - [x] Step 15: quieter train and player footsteps
+## Browser build
+
+Serve the repository root over HTTP. The browser loads Three.js 0.160.0 and BufferGeometryUtils from `vendor/` under the included MIT license. The menu artwork (`train.webp`) was generated for this game. The bundled PA recordings are synthesized with eSpeak and filtered to sound like a train speaker. The optional Kokoro script is an alternative voice source.
+
+To package the browser files from a committed revision, run
+
+```sh
+git archive --format=zip -o ../escape-from-darkness.zip HEAD index.html style.css manifest.json train.webp icons audio vendor 'js/*.js'
+```
+
+For a quick playtest, use a fresh browser profile or append `?resettips`. Walk toward the first seat on the right, pick up the torch and check the guide changes to the hammer. Turn around to check the arrow. The hammer hangs near either end of car 4. Four hits open the front cab in car 1. Use `?gfx=low` to check the lightweight effects.

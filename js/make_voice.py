@@ -6,7 +6,7 @@ LINES = [
     'Attention passengers. Emergency services have been informed.',
     'Please remain calm. Stay inside the train.',
     'Please stay away from the doors.',
-    'Look every side of the train.',
+    'Check both ends of the carriage.',
     'Do not turn off your torch.',
     'Passengers are reminded not to look behind them.',
     'There is someone in your compartment.',

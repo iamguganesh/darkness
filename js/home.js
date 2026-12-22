@@ -2,7 +2,7 @@
 //  home.js : the home screen (landscape)
 //  Title soaked in blood: streaks running down the letters, spatter, and real
 //  viscous drips (swell, run, stall, drop) drawn on a canvas, a sword flourish,
-//  embers, a dead train in the fog, and game-style buttons.
+//  a night train in the rain, and a responsive menu.
 //
 //  usage:  const home = createHome({ onPlay: () => opening.start() });
 // ============================================================================
@@ -11,7 +11,7 @@
 const TITLE_TOP = 'ESCAPE';
 const TITLE_MID = 'from';
 const TITLE_MAIN = 'DARKNESS';
-const TAGLINE = 'THE DARKNESS ENVIRONMENT';
+const TAGLINE = 'Eight cars. Three ways out.';
 const DRIP_TOP = ['C', 'P'];          // letters of ESCAPE that bleed
 const DRIP_MAIN = ['R', 'K', 'S'];    // letters of DARKNESS that bleed  ("from" never bleeds)
 function getGfx() { try { return localStorage.getItem('gfx'); } catch (e) { return null; } }
@@ -42,7 +42,6 @@ const ROUGH_SVG =
   '</filter></defs></svg>';
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700&display=swap');
 
 .hm-root{position:fixed;inset:0;z-index:1100;overflow:hidden;background:#000;color:#d9cfc4;
   font-family:'Cinzel',Georgia,'Times New Roman',serif;user-select:none;-webkit-user-select:none;touch-action:manipulation;
@@ -608,101 +607,6 @@ function startBlood(wrap, canvas, wordEls, swordEl) {
   return () => { dead = true; cancelAnimationFrame(raf); clearTimeout(resizeTimer); window.removeEventListener('resize', onResize); };
 }
 
-// ---------- animated background: fog, embers, a dead train ----------
-function startBackground(canvas) {
-  const g = canvas.getContext('2d');
-  let W = 0, H = 0, dpr = 1, raf = 0, last = performance.now(), t = 0;
-  const embers = [];
-  const mk = (init) => ({
-    x: Math.random(), y: init ? Math.random() : 1.05, r: rand(0.6, 2.2), v: rand(0.02, 0.07),
-    sw: rand(0.4, 1.4), ph: rand(0, 6.28), a: rand(0.25, 0.9),
-  });
-  for (let i = 0; i < EMBER_COUNT; i++) embers.push(mk(true));
-
-  function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = canvas.clientWidth; H = canvas.clientHeight;
-    canvas.width = W * dpr; canvas.height = H * dpr;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  resize();
-  window.addEventListener('resize', resize);
-
-  function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now; t += dt;
-    g.clearRect(0, 0, W, H);
-
-    // sky: black with a blood-red glow low in the middle
-    // a slow heartbeat in the red light
-    const pulse = 0.82 + 0.18 * Math.sin(t * 1.3) * Math.sin(t * 0.37 + 1);
-
-    // a dim blood moon high behind the title
-    const mx = W * 0.5, my = H * 0.3, mr = Math.min(W, H) * 0.42;
-    const moon = g.createRadialGradient(mx, my, 0, mx, my, mr);
-    moon.addColorStop(0, `rgba(190,6,14,${0.34 * pulse})`);
-    moon.addColorStop(0.5, `rgba(100,2,8,${0.2 * pulse})`);
-    moon.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = moon; g.fillRect(0, 0, W, H);
-
-    // red glow low on the horizon
-    const sky = g.createRadialGradient(W * 0.5, H * 0.86, 0, W * 0.5, H * 0.86, Math.max(W, H) * 0.65);
-    sky.addColorStop(0, `rgba(210,8,16,${0.6 * pulse})`);
-    sky.addColorStop(0.4, `rgba(100,2,8,${0.38 * pulse})`);
-    sky.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-
-    // the dead train: a low black strip with a few windows that are still lit
-    const gy = H * 0.86;
-    g.fillStyle = '#050304';
-    g.fillRect(0, gy, W, H - gy);
-    const th = H * 0.1, ty = gy - th;
-    g.fillStyle = '#0a0607';
-    g.fillRect(0, ty, W, th);
-    const ww = Math.max(14, W * 0.03), gap = ww * 0.9;
-    let i = 0;
-    for (let x = -((t * 6) % (ww + gap)); x < W; x += ww + gap, i++) {
-      const alive = (i * 7) % 11 < 2;
-      const flick = alive ? (Math.sin(t * 9 + i) * Math.sin(t * 3.1 + i * 2) > -0.2 ? 1 : 0.1) : 0;
-      if (flick > 0.05) {
-        g.fillStyle = `rgba(255,30,24,${0.6 * flick})`;
-        g.fillRect(x, ty + th * 0.25, ww, th * 0.38);
-      } else {
-        g.fillStyle = 'rgba(30,14,16,.9)';
-        g.fillRect(x, ty + th * 0.25, ww, th * 0.38);
-      }
-    }
-    g.fillStyle = '#18090b';                    // rails
-    g.fillRect(0, gy, W, 2);
-
-    // fog layers
-    for (let k = 0; k < 3; k++) {
-      const fx = ((t * (8 + k * 5) + k * 300) % (W * 1.6)) - W * 0.3;
-      const fg = g.createRadialGradient(fx, H * (0.7 + k * 0.08), 0, fx, H * (0.7 + k * 0.08), W * 0.4);
-      fg.addColorStop(0, `rgba(160,6,14,${0.2 - k * 0.04})`);
-      fg.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = fg; g.fillRect(0, 0, W, H);
-    }
-
-    // embers drift upward
-    for (const e of embers) {
-      e.y -= e.v * dt;
-      e.x += Math.sin(t * e.sw + e.ph) * 0.0004;
-      if (e.y < -0.05) Object.assign(e, mk(false));
-      const px = e.x * W, py = e.y * H;
-      const tw = 0.6 + 0.4 * Math.sin(t * 3 + e.ph);
-      g.fillStyle = `rgba(255,${Math.round(14 + 30 * tw)},22,${e.a * tw * 0.85})`;
-      g.beginPath(); g.arc(px, py, e.r, 0, 6.283); g.fill();
-      g.fillStyle = `rgba(255,10,14,${e.a * tw * 0.14})`;
-      g.beginPath(); g.arc(px, py, e.r * 4, 0, 6.283); g.fill();
-    }
-    raf = requestAnimationFrame(frame);
-  }
-  raf = requestAnimationFrame(frame);
-  return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); };
-}
-
-
 // ---------- fullscreen (works on Android Chrome and desktop; iPhone does not allow it) ----------
 const fsEl = () => document.documentElement;
 const canFullscreen = () => !!(fsEl().requestFullscreen || fsEl().webkitRequestFullscreen);
@@ -750,15 +654,33 @@ function mountFullscreenPill() {
 // ============================================================================
 export function createHome({ onPlay = null, onIntro = null } = {}) {
   const style = document.createElement('style');
-  style.textContent = CSS;
+  style.textContent = CSS + `
+.hm-root{background:#04090e url("./train.webp") 70% center/cover no-repeat}
+.hm-vig{background:linear-gradient(90deg,#020609e6,#02060a77 46%,transparent 75%),linear-gradient(0deg,#010407ad,transparent 30%)}
+.hm-stage{right:46%;gap:2vh;padding:0}
+.hm-titlewrap,.hm-stage,.hm-lt,.hm-mid,.hm-swordwrap{animation:none;opacity:1}
+.hm-top{font-size:min(4vw,7vh)}
+.hm-mid{color:#ed6565;font-size:min(2vw,4vh)}
+.hm-main{font-size:min(8.1vw,14vh)}
+.hm-red{background-image:linear-gradient(#fff,#ccd4d7 50%,#75838d);filter:none}
+.hm-beam,.hm-main::after{display:none}
+.hm-sword{width:41vw;overflow:hidden}
+.hm-tag,.hm-ends,.hm-menu,.hm-foot{opacity:1;color:#b6c4ce}
+.hm-tag{font:500 clamp(10px,1.2vw,17px) system-ui;letter-spacing:.19em;color:#f2eae1}
+.hm-menu{pointer-events:auto;display:grid;grid-template-columns:1fr 1fr;width:40vw;gap:1.2vh 1vw}
+.hm-btn{font:600 clamp(10px,1.07vw,17px) system-ui;letter-spacing:.12em;padding:1.6vh 0;clip-path:none;background:#071016cc}
+.hm-btn::before{box-shadow:inset 0 0 0 1px #84959e66}
+.hm-play{grid-column:span 2;background:linear-gradient(100deg,#871319,#be2328,#871319);font:700 clamp(15px,1.7vw,25px) Georgia,serif;letter-spacing:.3em}
+.hm-btn:focus-visible,.hm-btn:hover{background-color:#592126;outline:1px solid #ffe6d9;outline-offset:2px}
+.hm-foot{right:46%}
+@media(max-width:760px){.hm-btn{letter-spacing:.04em}.hm-menu{width:48vw}.hm-tag{letter-spacing:.09em}}
+`;
   document.head.appendChild(style);
 
   const root = document.createElement('div');
   root.className = 'hm-root';
   root.insertAdjacentHTML('afterbegin', ROUGH_SVG);
 
-  const canvas = document.createElement('canvas');
-  canvas.className = 'hm-canvas';
   const vig = document.createElement('div');
   vig.className = 'hm-vig';
 
@@ -849,54 +771,28 @@ export function createHome({ onPlay = null, onIntro = null } = {}) {
   rot.className = 'hm-rot';
   rot.innerHTML = '<i></i><div>Rotate your phone<br>to play</div>';
 
-  const smoke = document.createElement('div'); smoke.className = 'hm-smoke';
-const rayEls = [1.8, 3.6, 5.4].map((delay, i) => {
-  const r = document.createElement('div');
-  r.className = 'hm-ray';
-  r.style.animationDelay = delay + 's';
-  r.style.width = (9 + i * 3) + 'vw';
-  if (getGfx() === 'low') r.style.display = 'none';
-  return r;
-});
-const teaser = document.createElement('div');
-teaser.className = 'hm-teaser';
-teaser.textContent = 'The darkness is waiting';
-
-const streak1 = document.createElement('div'); streak1.className = 'hm-streak';
-const streak2 = document.createElement('div'); streak2.className = 'hm-streak';
-streak2.style.animationDelay = '1.7s';
-streak2.style.top = '58%';
-const flash = document.createElement('div'); flash.className = 'hm-flash';
-
-root.append(canvas, smoke, ...rayEls, vig, stage, teaser, streak1, streak2, flash, foot, rot);
+  root.append(vig, stage, foot, rot);
 
   document.body.appendChild(root);
 
-  const stopBg = startBackground(canvas);
+
   const reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const REVEAL_MS = reduceMotion ? 0 : 3400;
-  let stopBlood = () => {};
-  const revealTimer = setTimeout(() => {
   root.classList.add('hm-ready');
   bloodCanvas.classList.add('hm-bloodin');
-  stopBlood = startBlood(
+  const stopBlood = reduceMotion ? () => {} : startBlood(
     titleWrap, bloodCanvas,
     [{ el: top, bleed: DRIP_TOP, k: 1.3 }, { el: main, bleed: DRIP_MAIN, k: 1 }],
     sword
   );
-}, REVEAL_MS);
-let gone = false;
+  let gone = false;
+  const goFullscreen = () => enterFullscreen();
 
-const goFullscreen = () => enterFullscreen();
-
-function remove() {
-  if (gone) return;
-  gone = true;
-  clearTimeout(revealTimer);
-  root.classList.add('hm-out');
-  setTimeout(() => { stopBg(); stopBlood(); root.remove(); style.remove(); }, 1000);
-}
-
+  function remove() {
+    if (gone) return;
+    gone = true;
+    root.classList.add('hm-out');
+    setTimeout(() => { stopBlood(); root.remove(); style.remove(); }, 1000);
+  }
 
   playBtn.addEventListener('click', () => {
     if (gone) return;

@@ -15,7 +15,6 @@
 // ============================================================================
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@900&family=Cinzel:wght@500;600;700&display=swap');
 
 @keyframes hudIn{from{opacity:0;margin-top:-8px}to{opacity:1;margin-top:0}}
 @keyframes hudKey{0%,100%{box-shadow:0 0 6px rgba(220,20,30,.25)}50%{box-shadow:0 0 16px rgba(255,40,50,.75)}}

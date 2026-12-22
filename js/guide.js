@@ -187,7 +187,7 @@ export function createGuide({ isMobile = false, mirror = null } = {}) {
 
     // the arrow turns as you look around: up = straight ahead
     if (target && !off && target.dir !== null && target.dir !== undefined) {
-      const a = (yaw + (target.dir > 0 ? Math.PI : 0)) * 180 / Math.PI;
+      const a = (yaw + (target.bearing ?? (target.dir > 0 ? Math.PI : 0))) * 180 / Math.PI;
       obj.querySelector('svg').style.transform = `rotate(${a.toFixed(1)}deg)`;
     }
   }

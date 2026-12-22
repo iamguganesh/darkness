@@ -1,5 +1,6 @@
+import { lightCarriage, fitCarriage, addHaze } from './carriage.js';
 import * as THREE from 'three';
-import { mergeGeometries } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 import { createOpening } from './opening.js';
 import { createDarkness } from './darkness.js';
 import { createResources, phoneDef } from './resources.js';
@@ -50,7 +51,7 @@ const SIDES = [-1, 1];
 // ---------- Input state ----------
 const buttons = { forward: false, back: false, left: false, right: false };
 const keys = {};
-let playerX = 0;
+let playerX = 0.44;
 let playerZ = 2.5;
 let yaw = 0;
 let pitch = 0;
@@ -71,7 +72,7 @@ let pixelRatio = MAX_PIXEL_RATIO;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
-scene.fog = new THREE.Fog(0x000000, 2, 18); // far things vanish into darkness
+scene.fog = new THREE.Fog(0x050b10, 3, 18); // far things vanish into darkness
 
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 60);
 camera.position.set(0, 1.6, 0);
@@ -124,8 +125,9 @@ function selfLit(mat, uniform) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uBright;');
   };
 }
-selfLit(matteMat, carBrightU);
-selfLit(metalMat, carBrightU);
+const lampLevel = { value: 1 };
+lightCarriage(matteMat, lampLevel, carBrightU);
+lightCarriage(metalMat, lampLevel, carBrightU);
 
 
 // a pane of glass: almost clear, very dark tint, only a faint sheen
@@ -141,7 +143,7 @@ function makeGlassTexture() {
   // one very faint diagonal reflection
   const gr = g.createLinearGradient(80, 0, 130, 0);
   gr.addColorStop(0, 'rgba(120,140,160,0)');
-  gr.addColorStop(0.5, 'rgba(120,140,160,0)');
+  gr.addColorStop(0.5, 'rgba(120,140,160,.18)');
   gr.addColorStop(1, 'rgba(120,140,160,0)');
   g.save();
   g.translate(W / 2, H / 2);
@@ -150,21 +152,31 @@ function makeGlassTexture() {
   g.fillStyle = gr;
   g.fillRect(80, -200, 50, H + 400);
   g.restore();
+  // Condensation gathers along the edges of the windows.
+  for (let i = 0; i < 480; i++) {
+    const x = Math.random()*W, y = Math.random()*H;
+    g.fillStyle = i%5 ? 'rgba(163,196,216,.23)' : 'rgba(185,210,234,.57)';
+    g.fillRect(x,y,1,i%7 ? 1.6 : Math.random()*42);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
+const glassTexture = makeGlassTexture();
 const glassMat = new THREE.MeshStandardMaterial({
-  map: makeGlassTexture(),
+  map: glassTexture,
+  emissiveMap: glassTexture,
+  emissive: 0x89a9c0,
   color: 0x30363c,
   transparent: true,
-  opacity: 0.95,
+  opacity: 0.36,
   roughness: 1.0,
   metalness: 0.0,
   depthWrite: false,
   side: THREE.DoubleSide,
 });
+
 
 
 // sliding door = thin frame + glass pane (frame is merged, so it is cheap)
@@ -329,6 +341,7 @@ function buildCompartment() {
     });
   });
 
+  fitCarriage(box, WINDOW_Z, POLES);
   // seats
   const seatZ = [-10, -8.5, -7, -5.5, 5.5, 7, 8.5, 10];
   SIDES.forEach((side) => {
@@ -1535,6 +1548,7 @@ function updateTunnelLights(t) {
 }
 
 // ---------- Flickering ceiling lights (worse inside tunnels) ----------
+const updateHaze = addHaze(compartment, gfx === 'low');
 let baseLevel = 1;
 let nextFlicker = 6;
 let flickerEnd = 0;
@@ -1551,6 +1565,9 @@ function updateFlicker(t, dt) {
   const flick = baseLevel * dip;
 
   const level = (flick + (1 - flick) * carMix) * (1 - blackout); // lights on: steady, no flicker. Blackout: dark
+  lampLevel.value = level;
+  glassMat.emissiveIntensity = level;
+  updateHaze(t, level, torchLevel);
   ceilingMat.color.setRGB((0.62 + 0.38 * carMix) * level, (0.75 + 0.25 * carMix) * level, level);
   const mobileBoost = isMobile ? 1.25 : 1;
   ambient.intensity = AMBIENT_BASE * mobileBoost * (0.4 + 0.6 * level) * (1 - 0.9 * blackout);
@@ -2658,7 +2675,7 @@ const ANNOUNCEMENTS = [
   'Attention passengers. Emergency services have been informed.',
   'Please remain calm. Stay inside the train.',
   'Please stay away from the doors.',
-  'Look every side of the train.',
+  'Check both ends of the carriage.',
   'Do not turn off your torch.',
   'Passengers are reminded not to look behind them.',
   'There is someone in your compartment.',
@@ -4237,7 +4254,7 @@ function updateItemPrompt() {
   nextBtn.style.display = showNext ? 'block' : 'none';
   if (showNext) nextBtn.textContent = `Next item (${nearTmp.indexOf(near) + 1} of ${nearTmp.length})${isMobile ? '' : '  [R]'}`;
   if (!msg && nearEngineDoor() && facingEngineDoor()) {
-        if (hasHammer) msg = `${press} to hit the door`;
+        if (hasHammer) msg = `${press} to hit the door · ${doorHits}/${DOOR_HITS}`;
     else msg = 'The engine door is locked. Find something to break it';
   }
   if (!msg && nearRearDoor() && facingRearDoor()) msg = 'This door is locked. It cannot be opened from here';
@@ -4545,7 +4562,7 @@ function toggleGrip() {
 }
 
 window.addEventListener('keydown', (e) => {
-    if (opening.active || ending.active || ending2.active || ending3.active) return;
+  if (!gameStarted || opening.active || ending.active || ending2.active || ending3.active) return;
   keys[e.code] = true;
   startTrainSound(); // browsers only allow sound after a key press or click
   if (e.code === 'KeyF' && !e.repeat) toggleTorch();
@@ -4939,13 +4956,30 @@ function updateGuide(dt) {
     text: 'If you hear a warning, turn around and look at it.',
   });
 
-  // one short goal, never the story
+  // Follow actual positions so a dropped tool can be recovered after a fall.
+  function findTool(id, label) {
+    const { car, group } = resources.get(id);
+    const dx = group.position.x - playerX;
+    const dz = group.position.z - playerZ;
+    const here = car === carIndex;
+    return {
+      text: here ? label : `${label} · Car ${car + 1}`,
+      dir: here ? Math.sign(dz) : Math.sign(car - carIndex),
+      bearing: here ? Math.atan2(dx, -dz) : undefined,
+    };
+  }
+
   let goal = null;
-    if (journey.state === 'running') {
-    if (!fa.everTorch) goal = { text: 'Find a light', dir: null };
-    else goal = { text: 'Look for a way out', dir: null };
+  if (journey.state === 'running') {
+    if (!fa.everTorch && !hasHammer && engineLocked) goal = findTool('torch', 'Pick up the torch');
+    else if (engineLocked && !hasHammer) goal = findTool('hammer', 'Find the hammer');
+    else if (engineLocked) goal = { text: carIndex ? 'Reach the cab · Car 1' : 'Break the cab door', dir: -1 };
+    else goal = { text: 'Send the signal · Front cab', dir: playerZ < -13 && carIndex === 0 ? null : -1 };
   } else if (journey.state === 'saved') {
-    goal = { text: 'Stay alive', dir: null };
+    if (rescueOn) goal = { text: 'Survive until help arrives', dir: null };
+    else if (!rearLocked) goal = { text: 'Explore the rear cab', dir: carIndex === TRAIN_CARS-1 ? null : 1 };
+    else if (powerOn) goal = { text: 'Find a phone and call for help', dir: null };
+    else goal = { text: 'Restore power or unlock the rear cab', dir: null };
   }
   guide.setObjective(goal);
 
