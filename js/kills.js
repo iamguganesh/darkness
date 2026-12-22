@@ -1,20 +1,4 @@
-// js/kills.js
-// The Darkness kills the player. Five different deaths, all built only from what the model already has:
-// it floats, it has no face, two swords, smoke. Nothing about its look changes, only how it moves.
-//
-// This file knows nothing about the train. main.js gives it a few helpers (hooks) and calls:
-//   kills.start(['lunge', 'loom'], ux, uz, dist)   // ux,uz = direction from the player to the Darkness, dist = how far it is
-//   kills.update(dt)                               // every frame
-//   kills.active                                   // true while a kill is playing
-//   kills.cam                                      // { dy, roll, pitch } extra camera movement: main.js adds it to the camera
-//
-// Kinds:
-//   lunge      it rushes you from behind, rears up and cuts an X with both swords
-//   loom       it glides in silent, bends down until its empty hood fills the screen, then both blades close in
-//   guillotine it rises, trembles, then both swords crash down on either side of you
-//   impale     it points both swords at you, glides close, stabs, and you are lifted off the floor
-//   swallow    it opens its arms, grows into a cloud of smoke, and the dark closes over you in silence
-
+// Five choreographed attacks. All cues and the retry screen follow simulation time.
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const clamp01 = (x) => clamp(x, 0, 1);
 const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
@@ -35,6 +19,7 @@ const INFO = {
 
 export function createKills({ darkness, getPlayer, setView, hooks }) {
   const g = darkness.group;
+  const motion = matchMedia('(prefers-reduced-motion: reduce)').matches ? .28 : 1;
   const cam = { dy: 0, roll: 0, pitch: 0 };
   const st = { on: false, kind: '', t: 0, ux: 0, uz: 1, d0: 3, last: '' };
   const done = new Set();
@@ -47,7 +32,7 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
   // a sword hit: light, red flash, shake and a sound
   const hit = (power, sound = 'slash') => {
     hooks.light(g.position.x, g.position.z);
-    hooks.flash(0.45 + 0.4 * power);
+    hooks.flash(.3 + .35 * power);
     hooks.shake(0.5 + power);
     if (sound === 'slash') hooks.slash(0.5 + 0.3 * power);
     else hooks.clang(0.5 + 0.3 * power);
@@ -65,7 +50,9 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     o.armX[1] = lerp(lerp(baseX, -2.3, upR), -0.25, cutR);
     o.armZ[0] = lerp(0.9 * spread, -0.35, cutL); // the arms cross over each other: an X
     o.armZ[1] = lerp(0.9 * spread, -0.35, cutR);
-    o.lean = 0.15 * spread + 0.35 * seg(t, 0.9, 1.1);
+    o.lean = .08*spread + .21*cutR - .13*seg(t,1.31,1.6);
+    o.y = -.31*cutR;
+    o.twist = -.21*upL + .39*cutR - .34*cutL;
     o.flare = 1 + 1.5 * spread;
     o.shake = 0.02;
 
@@ -74,7 +61,10 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     at('cut2', 1.22, () => hit(1, 'clang'));
 
     o.roll = kick(t, 0.97, -0.18, 6) + kick(t, 1.22, 0.22, 6);
-    o.dy = -0.5 * seg(t, 1.3, 1.9);            // your knees give way
+    const fall = clamp01((t-1.26)/.57);
+    o.dy = -1.24*fall*fall + .07*kick(t,1.83,1,13);
+    o.roll += .58*fall*fall;
+    at('floor',1.83,()=>hooks.thud(.54));
     o.cp = 0.3 * seg(t, 1.3, 1.9);             // you fall backward, looking up
     o.black = seg(t, 1.55, 2.0);
   }
@@ -86,9 +76,10 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     const stab = seg(t, 2.85, 2.97);
 
     o.dist = lerp(lerp(st.d0, 3.2, seg(t, 0, 0.3)), 1.75, come);
-    o.scale = lerp(1, 1.25, come);
-    o.lean = 0.55 * low;                        // it bends down to your eye level
-    o.y = -0.55 * low;                          // and sinks a little, so the hood is in front of your face
+    o.scale = 1;
+    o.dist -= .51*come + .17*stab;
+    o.lean = .245*low;                        // it bends down to your eye level
+    o.y = -.34*low;                          // and sinks a little, so the hood is in front of your face
     o.flare = 1 + come;
     o.shake = 0.01 + 0.02 * come;
     o.armZ[0] = o.armZ[1] = lerp(0.35 * come, -0.3, stab);
@@ -102,7 +93,7 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
 
     o.close = 0.9 * seg(t, 1.6, 2.9) + 0.1 * seg(t, 2.9, 3.0); // the edges of the screen go black first
     o.black = seg(t, 2.95, 3.3);
-    o.cp = 0.12 * low;                          // you are forced to look up into it
+    o.cp = .018 * low;                          // you are forced to look up into it
     o.dy = 0.05 * come;
     o.roll = kick(t, 2.9, 0.15, 8);
   }
@@ -113,9 +104,9 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     const chop = seg(t, 1.75, 1.88);
     const after = seg(t, 1.85, 2.2);
 
-    o.dist = lerp(lerp(st.d0, 2.2, seg(t, 0, 0.35)), 1.0, seg(t, 1.75, 1.9));
-    o.scale = lerp(1, 1.15, rise);
-    o.lean = lerp(-0.18 * rise, 0.5, chop);     // it rears back, then falls forward
+    o.dist = lerp(lerp(st.d0, 2.2, seg(t, 0, 0.35)), 1.42, seg(t, 1.75, 1.9));
+    o.y = -.14*rise - .18*chop;
+    o.lean = lerp(-.11*rise,.31,chop);     // it rears back, then falls forward
     o.armX[0] = o.armX[1] = lerp(lerp(-0.12, -2.3, rise), -0.45, chop);
     o.armZ[0] = o.armZ[1] = 0.35 * rise;
     o.flare = 1 + 1.2 * rise;
@@ -125,10 +116,11 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     at('whisper', 0.4, () => hooks.whisper(-0.5, 0.12));
     at('chop', 1.8, () => { hit(1); hooks.shake(1.5); hooks.thud(0.9); });
 
-    o.dy = -0.9 * after;                        // you drop to the floor
-    o.roll = 0.5 * after;
+    o.dy = -1.34*after*after + kick(t,2.2,.08,16);
+    at('floor',2.19,()=>hooks.thud(.65));                        // you drop to the floor
+    o.roll = -.88*after + kick(t,1.8,.12,9);
     o.cp = 0.25 * after;
-    o.black = seg(t, 1.9, 2.3);
+    o.black = seg(t, 2.15, 2.52);
   }
 
   // ---------- 4. IMPALE: both swords point at you, then you are lifted ----------
@@ -136,9 +128,9 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     const aim = seg(t, 0.5, 1.0);
     const lift = seg(t, 1.6, 2.2);
 
-    o.dist = lerp(lerp(lerp(st.d0, 3.2, seg(t, 0, 0.4)), 1.3, seg(t, 0.6, 1.5)), 0.7, seg(t, 1.55, 1.65));
-    o.scale = 1.1;
-    o.lean = lerp(0.2, 0.35, lift);
+    o.dist = lerp(lerp(lerp(st.d0, 3.2, seg(t, 0, 0.4)), 1.64, seg(t, 0.6, 1.5)), 1.22, seg(t, 1.55, 1.65));
+    o.y = -.26*aim + .2*lift;
+    o.lean = lerp(.15,.19,lift);
     o.armX[0] = o.armX[1] = lerp(-0.12, -1.5, aim);
     o.armZ[0] = o.armZ[1] = -0.5 * aim;         // the blades lean in toward each other, aimed at you
     o.flare = 1 + 0.8 * aim;
@@ -148,7 +140,7 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     at('scrape', 0.7, () => hooks.scrape(1.0, 0.14));
     at('stab', 1.6, () => { hit(1); hooks.clang(1); hooks.shake(1.4); });
 
-    o.dy = 0.7 * lift;                          // you are lifted off the floor
+    o.dy = .52*lift - .12*seg(t,2.2,2.55) - kick(t,1.61,.085,8);                          // you are lifted off the floor
     o.cp = -0.2 * lift;                         // your head hangs
     o.roll = 0.25 * lift + 0.03 * Math.sin(t * 30) * lift;
     o.close = seg(t, 1.75, 2.5);
@@ -160,11 +152,12 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     const open = seg(t, 0.4, 1.2);
     const grow = seg(t, 0.6, 2.2);
 
-    o.dist = lerp(lerp(st.d0, 2.6, seg(t, 0, 0.3)), 0.6, seg(t, 0.6, 1.9));
-    o.scale = lerp(1, 2.6, grow);               // it swells into a cloud
+    o.dist = lerp(lerp(st.d0, 2.6, seg(t, 0, 0.3)), 1.18, seg(t, .6, 1.9));
+    o.y = -.35*grow;
+    o.scale = 1+.055*grow;               // it swells into a cloud
     o.armZ[0] = o.armZ[1] = 1.0 * open;         // arms spread wide like an opening cloak
     o.armX[0] = o.armX[1] = lerp(-0.12, -0.9, open);
-    o.lean = 0.35 * seg(t, 0.8, 2.0);
+    o.lean = .195 * grow;
     o.flare = 1 + 3 * seg(t, 0.4, 2.0);         // the smoke tendrils whip around
     o.shake = 0.06 * seg(t, 0.4, 2.0);
 
@@ -174,7 +167,7 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
     at('scrape', 1.3, () => hooks.scrape(1.2, 0.18));
     at('end', 2.75, () => { hooks.clang(0.25); hooks.silence(6); hooks.shake(0.4); });
 
-    o.close = seg(t, 1.0, 2.3);
+    o.close = seg(t, 1.35, 2.56);
     o.black = seg(t, 2.2, 2.7);
     o.roll = 0.08 * Math.sin(t * 2) * seg(t, 1.2, 2.4);
     o.cp = 0.15 * seg(t, 1.5, 2.5);
@@ -202,11 +195,16 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
       st.ux = ux;
       st.uz = uz;
       st.d0 = d0;
+      // Choose the approach side once so the monster cannot jump across the
+      // player halfway through an attack near a carriage end.
+      const z = getPlayer().z;
+      st.direction = Math.sign(uz) || (z>0 ? -1 : 1);
+      if (Math.abs(z + st.direction*Math.max(3.2,d0))>12.2) st.direction = z>0 ? -1 : 1;
       done.clear();
 
       darkness.setForced(true);
       hooks.deathText(INFO[kind].text);
-      hooks.caught(Math.round((INFO[kind].dur - 0.15) * 1000)); // freezes you; the death screen comes when the dark closes
+      hooks.caught();
     },
 
     update(dt) {
@@ -215,10 +213,6 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
       const t = st.t;
       const p = getPlayer();
 
-      // your view is dragged round to face it (it stays facing it, a little level)
-      const d = wrap(Math.atan2(-st.ux, -st.uz) - p.yaw);
-      setView(p.yaw + d * Math.min(1, dt * 8), p.pitch + (0.05 - p.pitch) * Math.min(1, dt * 4));
-
       const o = {
         dist: st.d0, y: 0, lean: 0, scale: 1, flare: 1, shake: 0,
         armX: [-0.12, -0.12], armZ: [0, 0],
@@ -226,20 +220,27 @@ export function createKills({ darkness, getPlayer, setView, hooks }) {
       };
       RUN[st.kind](t, o);
 
-      // where it stands: on the line between you and where it started
-      const x = clamp(p.x + st.ux * o.dist, -1.2, 1.2);
-      const z = clamp(p.z + st.uz * o.dist, -11.6, 11.6);
-      g.position.set(x, o.y, z);
-      g.rotation.y = Math.atan2(p.x - x, p.z - z); // it faces you
+      // Bend a side approach down the aisle when a wall would put the skull
+      // inside the camera. Aim at the resulting position, including in the cab.
+      const dx = clamp(p.x + st.ux*o.dist,-1.32,1.32)-p.x;
+      const depth = Math.sqrt(Math.max(0,o.dist*o.dist-dx*dx));
+      const dz = st.direction*depth;
+      g.position.set(p.x+dx,o.y,p.z+dz);
+      g.rotation.y = Math.atan2(-dx,-dz)+(o.twist || 0);
+      const turn = wrap(Math.atan2(-dx,-dz)-p.yaw);
+      setView(p.yaw+turn*(1-Math.exp(-dt*11)),lerp(p.pitch,.055,1-Math.exp(-dt*7)));
 
       darkness.setPose({ lean: o.lean, scale: o.scale, flare: o.flare, shake: o.shake, armX: o.armX, armZ: o.armZ });
 
       cam.dy = o.dy;
-      cam.roll = o.roll;
-      cam.pitch = o.cp;
+      cam.roll = o.roll*motion;
+      cam.pitch = o.cp*motion;
       hooks.screen(o.close, o.black);
 
-      if (t >= INFO[st.kind].dur) st.on = false; // the pose and the black screen stay until the death screen
+      if (t >= INFO[st.kind].dur) {
+        st.on = false;
+        hooks.finished();
+      }
     },
   };
 }

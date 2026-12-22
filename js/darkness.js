@@ -1,4 +1,4 @@
-import { buildWraith } from './wraith.js';
+import { buildWraith } from './wraith.js?v=6';
 // js/darkness.js
 // The Darkness: a living shadow with two swords.
 // This file knows nothing about the train. The train code only calls the

@@ -1,16 +1,17 @@
+import { createAmbush } from './ambush.js';
 import { createScore } from './score.js';
 import { lightCarriage, fitCarriage, addHaze } from './carriage.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 import { createOpening } from './opening.js';
-import { createDarkness } from './darkness.js?v=4';
+import { createDarkness } from './darkness.js?v=6';
 import { createResources, phoneDef } from './resources.js';
 import { createJourney } from './journey.js';
 import { createOutside } from './outside.js?v=5';
 import { createEnding } from './ending.js';
 import { createEnding3 } from './ending3.js';
 import { skinHud } from './hud.js';
-import { createKills } from './kills.js';
+import { createKills } from './kills.js?v=6';
 import { createEnding2 } from './ending2.js';
 import { createGuide } from './guide.js';
 
@@ -1834,23 +1835,29 @@ caughtEl.innerHTML =
   '<div style="margin-top:14px;font-size:clamp(13px,2.6vw,18px);opacity:.7">It was waiting at the door.</div>' +
   '<button style="margin-top:34px;padding:10px 26px;border-radius:22px;border:1px solid rgba(255,255,255,.5);' +
   'background:transparent;color:#fff;font-size:15px;cursor:pointer">Try again</button>';
-caughtEl.querySelector('button').addEventListener('click', () => location.reload());
+caughtEl.className = 'death-panel';
+caughtEl.querySelector('button').addEventListener('click', () => {
+  const url = new URL(location.href);
+  url.searchParams.set('skip','');
+  location.replace(url);
+});
 document.body.appendChild(caughtEl);
 
-// delay = ms until the death screen. quiet = no crash sound and no shake (the kill animation makes its own)
-function caught(delay = 1400, quiet = false) {
-  if (playerCaught) return;
+function caught() {
   playerCaught = true;
-  if (!quiet) {
-    shake = 1.5;
-    crashSound();
-    thudSound(1);
-  }
-  setTimeout(() => {
-    caughtEl.style.display = 'flex';
-    caughtEl.style.pointerEvents = 'auto';
-    requestAnimationFrame(() => { caughtEl.style.opacity = '1'; });
-  }, delay);
+  dragId = null;
+  canvas.style.filter = '';
+  stopAnnouncementVoice();
+  document.body.classList.add('caught');
+}
+
+function finishDeath() {
+  caughtEl.style.display = 'flex';
+  caughtEl.style.pointerEvents = 'auto';
+  requestAnimationFrame(() => {
+    caughtEl.style.opacity = '1';
+    caughtEl.querySelector('button').focus();
+  });
 }
 
 function updateHunt(dt) {
@@ -1925,6 +1932,7 @@ function showStalker(side) {
 }
 
 function endStalker() {
+  ambush.stop();
   stalk.active = false;
   darkness.setForced(false);
   darkness.group.rotation.y = 0;
@@ -1933,7 +1941,6 @@ function endStalker() {
 }
 
 function updateStalker(dt) {
-  updateKill(dt);
   updateWatch(dt);
   updateChase(dt);
   if (chase.on || fa.phase !== 'idle') return;         // while the warning runs, the random appearances wait
@@ -1942,6 +1949,7 @@ function updateStalker(dt) {
     return;
   }
   if (stalk.active) {
+    ambush.update(dt,playerX,playerZ);
     stalk.shown -= dt;
     if (stalk.shown <= 0) endStalker();
     return;
@@ -1967,7 +1975,7 @@ function jumpSound() {
   sub.frequency.exponentialRampToValueAtTime(30, now + 0.5);
   const sg = audioCtx.createGain();
   sg.gain.setValueAtTime(0.0001, now);
-  sg.gain.exponentialRampToValueAtTime(0.6, now + 0.015);
+  sg.gain.exponentialRampToValueAtTime(0.34, now + 0.015);
   sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
   sub.connect(sg).connect(audioCtx.destination);
   sub.start(now);
@@ -1981,7 +1989,7 @@ function jumpSound() {
   bp.frequency.exponentialRampToValueAtTime(3200, now + 0.35);
   const og = audioCtx.createGain();
   og.gain.setValueAtTime(0.0001, now);
-  og.gain.exponentialRampToValueAtTime(0.16, now + 0.02);
+  og.gain.exponentialRampToValueAtTime(0.105, now + 0.02);
   og.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
   bp.connect(og).connect(audioCtx.destination);
 
@@ -2011,7 +2019,7 @@ function jumpSound() {
   hp.type = 'highpass';
   hp.frequency.value = 1200;
   const ng = audioCtx.createGain();
-  ng.gain.setValueAtTime(0.4, now);
+  ng.gain.setValueAtTime(0.21, now);
   ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
   src.connect(hp).connect(ng).connect(audioCtx.destination);
   src.start(now);
@@ -2039,13 +2047,22 @@ function jumpscare() {
   darkness.group.position.set(x, 0, z);
   darkness.group.rotation.y = Math.atan2(playerX - x, playerZ - z); // it faces you
   darkness.setForced(true);
-  tunnelLight.position.set(x, 2.2, z);
-  huntFlash = 0.5;
-  jumpSound();
-  shake = 0.6;
   stalk.active = true;
-  stalk.shown = 0.7;                                                 // then it vanishes
+  stalk.shown = ambush.start(playerX,playerZ,x-playerX,z-playerZ,d);
 }
+
+const veil = document.createElement('div');
+veil.className = 'ambush-veil';
+document.body.appendChild(veil);
+const ambush = createAmbush(darkness, {
+  inhale(side) { silence(1.2); breathSound(.65*side,.105); },
+  strike(x,z) {
+    tunnelLight.position.set(x,2.1,z);
+    huntFlash = .18;
+    jumpSound();
+  },
+  veil(v) { veil.style.opacity = String(v); },
+});
 
 // the player got used to the jumpscare: the torch dies, then it really comes for them
 function escalatedScare() {
@@ -2079,7 +2096,7 @@ document.body.appendChild(warnEl);
 
 // counts how long you walk without turning your view
 function updateWatch(dt) {
-  if (chase.on || playerCaught || huntActive() || fa.phase !== 'idle') return;
+  if (stalk.active || chase.on || playerCaught || huntActive() || fa.phase !== 'idle') return;
   if (chase.cool > 0) { chase.cool -= dt; chase.lastX = playerX; chase.lastZ = playerZ; return; }
   const moved = Math.hypot(playerX - chase.lastX, playerZ - chase.lastZ);
   chase.lastX = playerX;
@@ -2192,7 +2209,7 @@ function failChase() {
 
 
 const killEl = document.createElement('div');
-killEl.style.cssText = 'position:fixed;inset:0;z-index:1500;background:#a00;opacity:0;pointer-events:none';
+killEl.style.cssText = 'position:fixed;inset:0;z-index:1500;background:radial-gradient(ellipse,#65141122,#720408 80%);opacity:0;pointer-events:none';
 document.body.appendChild(killEl);
 
 // a fast whoosh, then a hit
@@ -2263,6 +2280,7 @@ killVoidEl.style.cssText =
   'background:radial-gradient(ellipse at center, rgba(0,0,0,0) var(--c), #000 calc(var(--c) + 25%))';
 const killBlackEl = document.createElement('div');
 killBlackEl.style.cssText = 'position:fixed;inset:0;z-index:1490;pointer-events:none;opacity:0;background:#000';
+for (const layer of [killEl,killVoidEl,killBlackEl]) layer.classList.add('death-layer');
 document.body.append(killVoidEl, killBlackEl);
 
 const kills = createKills({
@@ -2270,7 +2288,8 @@ const kills = createKills({
   getPlayer: () => ({ x: playerX, z: playerZ, yaw, pitch }),
   setView: (y, p) => { yaw = y; pitch = p; },
   hooks: {
-    caught: (ms) => caught(ms, true),
+    caught,
+    finished: finishDeath,
     deathText: (s) => { caughtEl.children[1].textContent = s; },
     slash: swordSlash,
     clang: swordClang,
@@ -2292,6 +2311,10 @@ const kills = createKills({
 
 // starts a kill. kinds = the list it may choose from: 'lunge', 'loom', 'guillotine', 'impale', 'swallow'
 function startKill(kinds) {
+  if (playerCaught || journey.state === 'crashed') return;
+  ambush.stop();
+  stalk.active = false;
+  darkness.attachTo(compartment);
   const g = darkness.group.position;
   const dx = g.x - playerX;
   const dz = g.z - playerZ;
@@ -2300,11 +2323,29 @@ function startKill(kinds) {
   kills.start(kinds, dx / len, dz / len, len);
 }
 
-function updateKill(dt) {
-  killEl.style.opacity = String(Math.max(0, kill.flash));
-  kill.flash -= dt * 2.5;
+// Freeze the survival clock and input while the attack plays. The train,
+// monster and camera still advance together, even on a slow device.
+function renderDeath(dt) {
+  if (!kills.active) return;
+  gameTime += dt;
+  trackDt = dt * journey.speed / TRAIN_SPEED;
+  trackT += trackDt;
+  outside.update(trackDt,dt);
   kills.update(dt);
   kill.on = kills.active;
+  killEl.style.opacity = String(Math.max(0,kill.flash));
+  kill.flash = Math.max(0,kill.flash-dt*2.7);
+  huntFlash = Math.max(0,huntFlash-dt);
+  tunnelLight.intensity = 9*huntFlash;
+  darkness.update(gameTime);
+  camera.position.set(playerX,1.6+kills.cam.dy,playerZ);
+  shake = Math.max(0,shake-dt*5);
+  const impulse = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : shake*.023;
+  camera.rotation.set(pitch+kills.cam.pitch+impulse*Math.sin(gameTime*57),yaw,
+    kills.cam.roll+impulse*Math.sin(gameTime*42),'YXZ');
+  soundDuck = Math.max(.035,soundDuck-dt*3);
+  updateSound(gameTime,trackT);
+  renderer.render(scene,camera);
 }
 
 // ---------- Ghost sounds: its swords hit the metal poles and scrape along the car ----------
@@ -4566,7 +4607,7 @@ function toggleGrip() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (!gameStarted || opening.active || ending.active || ending2.active || ending3.active) return;
+  if (playerCaught || !gameStarted || opening.active || ending.active || ending2.active || ending3.active) return;
   keys[e.code] = true;
   startTrainSound(); // browsers only allow sound after a key press or click
   if (e.code === 'KeyM' && !e.repeat) toggleMusic();
@@ -5053,6 +5094,7 @@ function animate() {
     jumpBtn.style.display = 'none';
   }
   if (opening.active) { opening.update(rawDt); return; }
+  if (playerCaught) { renderDeath(Math.min(rawDt,.07)); return; }
 
   if (ending.active) {
     const edt = Math.min(rawDt, 0.05);
@@ -5107,7 +5149,6 @@ function animate() {
     outside.update(trackDt, dt);
     updateShards(dt);
     darkness.setThreat(rescueProgress());   // hidden: the Darkness gets worse while you wait for help
-    darkness.update(t);
     resources.update(t, carIndex);
   updateItemPrompt();
   updatePort(t);
@@ -5159,6 +5200,7 @@ function animate() {
   updateBlackout(dt);
   updateWindowFigure(dt);
   updateFront(dt);
+  darkness.update(t);
   updateHeart(dt);
   updateGuide(dt);
   updateCaptions(dt);
@@ -5270,9 +5312,9 @@ else if (playerZ < -12.5 && canGo(-1)) switchCar(-1);
   camera.position.y -= 0.018 * hk;
   camera.rotation.x += 0.01 * hk;
 
-  camera.position.y += kills.cam.dy;
-  camera.rotation.z += kills.cam.roll;
-  camera.rotation.x += kills.cam.pitch;
+  if (playerCaught) { renderDeath(0); return; }
+  camera.rotation.z += ambush.recoil.roll;
+  camera.rotation.x += ambush.recoil.pitch;
 
   updateSound(t, trackT);
   renderer.render(scene, camera);

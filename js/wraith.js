@@ -10,6 +10,18 @@ export function buildWraith(body) {
   skull.add(jaw);
   const bone = [], mandible = [], shadow = [], eyes = [], mantle = [];
   const stone = new T.MeshStandardMaterial({vertexColors:true,roughness:.85,emissive:0x171417});
+  // Compress only the bone highlights when the face passes through the torch.
+  stone.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 bonePoint;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nbonePoint=position;');
+    shader.fragmentShader = 'varying vec3 bonePoint;\n' + shader.fragmentShader.replace(
+      '#include <opaque_fragment>', `
+        float grain = fract(sin(dot(floor(bonePoint*410.),vec3(12.9898,78.233,31.72)))*43758.5453);
+        float stains = sin(bonePoint.x*151.+sin(bonePoint.y*95.))*sin(bonePoint.z*185.);
+        vec3 litBone = outgoingLight / (1. + 2.65*outgoingLight);
+        outgoingLight = litBone * vec3(.98,.83,.73) * (.77 + .24*grain + .15*stains);
+        #include <opaque_fragment>`);
+  };
   const unlit = new T.MeshBasicMaterial({vertexColors:true});
   function part(list,geo,color) {
     const c = new T.Color(color), pos = geo.attributes.position;

@@ -74,3 +74,29 @@ html, body {
 @media (pointer: fine) {
   #controls { display: none; }
 }
+.ambush-veil {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse, transparent 22%, #100308 85%);
+}
+body.caught > :not(#game,.death-layer,.death-panel,script,style) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+body.caught #game { pointer-events: none; }
+.death-panel {
+  background: radial-gradient(ellipse, #190508 0%, #040203 60%, black) !important;
+}
+.death-panel > div:first-child {
+  font-family: Georgia, serif;
+  color: #e5d3c7 !important;
+  text-shadow: 0 2px 24px #a61d20;
+}
+.death-panel button {
+  background: #80151d !important;
+  border-radius: 3px !important;
+  letter-spacing: .1em;
+}
+.death-panel button:focus-visible { outline: 2px solid #e9c8bb; outline-offset: 4px; }
