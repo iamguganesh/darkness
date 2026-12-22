@@ -1,10 +1,11 @@
+import { buildWraith } from './wraith.js';
 // js/darkness.js
 // The Darkness: a living shadow with two swords.
 // This file knows nothing about the train. The train code only calls the
 // functions you get from createDarkness(): attachTo, nextLight, setSweep, setThreat, setForced, update.
 //
 // Built from the reference sheet:
-//  - faceless hood with an empty void inside
+//  - horned bone mask under a torn hood
 //  - no body: pure smoke. A soft robe of shadow that fades into a long flowing tail
 //  - no joints: each arm is one long ragged smoke sleeve that tapers into the sword handle
 //  - two old steel swords, the handles are swallowed by the smoke (the sword is part of the arm)
@@ -234,7 +235,6 @@ function buildFigure(bladeTex, smokeTex) {
   // materials
   const smokeBodyMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: smokeTex, side: THREE.DoubleSide });
   const sleeveMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: smokeTex, side: THREE.DoubleSide });
-  const voidMat = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
   const cloakMat = new THREE.MeshBasicMaterial({
     color: 0x0a0a0c, map: smokeTex, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide,
   });
@@ -294,31 +294,7 @@ function buildFigure(bladeTex, smokeTex) {
   hood.rotation.x = 0.1;  // leans forward a little
   body.add(hood);
 
-  // the face: no eyes, no mouth, only an empty void inside the hood
-  // a flat black egg pushed into the front of the hood: the hood cuts its edges, so it reads as an opening
-    // the face: no edge at all. A soft black void that fades into the hood, like the reference sheet
-  const voidTex = (() => {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 192;
-    const g = c.getContext('2d');
-    g.translate(64, 96);
-    g.scale(1, 1.5);
-    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 60);
-    gr.addColorStop(0, 'rgba(0,0,0,1)');
-    gr.addColorStop(0.55, 'rgba(0,0,0,1)');
-    gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr;
-    g.fillRect(-64, -128, 128, 256);
-    return new THREE.CanvasTexture(c);
-  })();
-  const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.3, 0.46),
-    new THREE.MeshBasicMaterial({ map: voidTex, transparent: true, depthWrite: false })
-  );
-  face.position.set(0, 1.93, 0.165);
-  face.rotation.x = 0.1;
-  body.add(face);
+  const animateWraith = buildWraith(body);
 
   // arms: no joints and no hands. One long smoke sleeve hangs from the shoulder and tapers into the sword.
   // The sword is part of the sleeve: the grip is inside the smoke, only the guard and the blade come out.
@@ -389,7 +365,7 @@ function buildFigure(bladeTex, smokeTex) {
     addCurl(body, wisps, smokeMat, side * rad, yTop, (Math.random() - 0.5) * 0.15, side);
   }
 
-  root.userData = { body, wisps, arms };
+  root.userData = { body, wisps, arms, animateWraith };
   return root;
 }
 
@@ -464,6 +440,9 @@ export function createDarkness({ test = false, chance = CHANCE, stops = STOPS } 
       bladeTex.offset.y = (t * 0.3) % 1;  // the shine slides along the blades
 
       const { body, wisps, arms } = root.userData;
+      const attack = Math.min(1, Math.abs(pose.lean)*2 + pose.shake*6 +
+        Math.max(0, -Math.min(...pose.armX)-.2)*.55 + .25*threat);
+      root.userData.animateWraith(t, attack);
       const tremble = pose.shake;
       body.position.x = tremble ? (Math.random() - 0.5) * tremble : 0;
       body.position.y = 0.25 + Math.sin(t * 1.1) * 0.05 + (tremble ? (Math.random() - 0.5) * tremble : 0); // it floats, it never walks
@@ -475,7 +454,7 @@ export function createDarkness({ test = false, chance = CHANCE, stops = STOPS } 
       // the arms drift a little, the swords move with them (the pose can swing them)
       for (const a of arms) {
         a.g.rotation.z = a.baseZ + a.s * pose.armZ[a.i] + Math.sin(t * 0.9 + a.phase) * 0.035;
-        a.g.rotation.x = pose.armX[a.i] + Math.cos(t * 0.7 + a.phase) * 0.03;
+        a.g.rotation.x = pose.armX[a.i] + Math.cos(t * 1.2 + a.phase) * .085 - .08*threat;
       }
 
       for (const w of wisps) {

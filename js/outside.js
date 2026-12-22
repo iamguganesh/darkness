@@ -1,3 +1,4 @@
+import { horizon, makeRain } from './night.js';
 // js/outside.js
 // The world outside the train. It is cut into 96 m segments that slide past on a conveyor.
 // Each segment shows one SCENE (subway, forest, bridge...). A scene brings its own ground, tracks and scenery.
@@ -14,7 +15,6 @@ const GROUND_TILE = 3;      // metres covered by one tile of the gravel texture
 const BIG_PERIOD = 48;      // subway lamps repeat every 48 m
 const TRACK_X = [4.3, 7.6]; // the subway's parallel tracks on each side
 const PILLAR_X = 10.5;
-const WALL_X = 17;
 
 // ---- the conveyor ----
 const SEG_LEN = 96;         // length of one segment (metres)
@@ -102,12 +102,25 @@ function buildTunnel(ctx) {
   const pools = [];
   TRACK_X.forEach((tx) => SIDES.forEach((s) => addTrack(solid, s * tx)));
 
-  // the far walls
-  SIDES.forEach((s) =>
-    solid.push(paint(new THREE.PlaneGeometry(SEG_LEN, 14).rotateY(-s * Math.PI / 2).translate(s * WALL_X, 5, 0), 0x0b1118))
-  );
-  for (let z = -half; z < half; z += 12) SIDES.forEach((s) => box(solid, 0.8, 8.1, 0.8, 0x2a3440, s * PILLAR_X, 2.95, z));
-  for (let z = -half; z < half; z += 6) SIDES.forEach((s) => box(solid, 0.3, 10, 0.6, 0x141b22, s * (WALL_X - 0.2), 4, z));
+  horizon(g,true);
+  for (const side of SIDES) {
+    for(const y of [.35,.55,3.8,4.15]) box(solid,.12,.13,SEG_LEN,0x465560,side*10,y,0);
+    for(let z=-48; z<48; z+=12){
+      box(solid,.85,8.1,.8,0x303e48,side*PILLAR_X,2.95,z);
+      box(solid,1.2,.85,1.15,0x192025,side*PILLAR_X,-.68,z);
+      for(let i=0;i<3;i++) box(solid,.86,.12,.81,0xb88a42,side*PILLAR_X,.52+i*.27,z);
+      box(solid,1.9,.64,1.2,0x28343d,side*PILLAR_X,5.95,z);
+    }
+    for(let z=-40; z<48; z+=48){
+      box(solid,.15,3.6,.14,0x485461,side*5.95,.65,z);
+      box(solid,.44,1.04,.6,0x13181b,side*5.95,1.97,z);
+      box(solid,.1,.22,.24,0xff321a,side*5.72,2.2,z);
+      const lamp=new THREE.Sprite(ctx.signal);
+      lamp.position.set(side*5.61,2.2,z);
+      lamp.scale.setScalar(3.5);
+      g.add(lamp);
+    }
+  }
 
   // lamps: each one touches its pillar
   for (let z = -half; z < half; z += BIG_PERIOD) {
@@ -129,34 +142,29 @@ function buildTunnel(ctx) {
 // ---------- scene 2: a living night forest (one segment, centred on z = 0) ----------
 // Single track (the train's own, drawn by the cab), trees on both sides, black all around.
 const TREE_MIN_X = 4.2;      // closest a trunk may be to the centre line
-const TREE_GAP = 2.6;        // a crown must stay at least this far from the centre line (the train is 2.05 wide)
-const PINE_COLORS = [0x0e2414, 0x102a18, 0x0b1e11];
-const LEAF_COLORS = [0x143220, 0x18381f, 0x112b1a];
-
-  function addPine(list, x, z, s, dx = x) {
-  s = Math.max(0.5, Math.min(s, (dx - TREE_GAP) / 1.7)); // thinner near the track, so no branch touches the train
-  const trunkH = 2.2 * s;
-  list.push(paint(new THREE.CylinderGeometry(0.12 * s, 0.2 * s, trunkH, 5, 1, true).translate(x, GROUND_Y + trunkH / 2, z), 0x20170f));
-  const col = PINE_COLORS[Math.floor(Math.random() * PINE_COLORS.length)];
-  let y = GROUND_Y + trunkH * 0.7;
-  [[1.7, 2.8], [1.35, 2.5], [0.95, 2.2]].forEach(([r, h]) => {
-    list.push(paint(new THREE.ConeGeometry(r * s, h * s, 6, 1, true).translate(x, y + (h * s) / 2, z), col));
-    y += h * s * 0.62;
-  });
-}
-
-  function addLeafTree(list, x, z, s, dx = x) {
-  s = Math.max(0.5, Math.min(s, (dx - TREE_GAP) / 1.5));
-  const trunkH = 2.6 * s;
-  list.push(paint(new THREE.CylinderGeometry(0.14 * s, 0.24 * s, trunkH, 5, 1, true).translate(x, GROUND_Y + trunkH / 2, z), 0x2a1d12));
-  const col = LEAF_COLORS[Math.floor(Math.random() * LEAF_COLORS.length)];
-  list.push(paint(new THREE.SphereGeometry(1.5 * s, 6, 5).scale(1, 1.2, 1).translate(x, GROUND_Y + trunkH + 0.9 * s, z), col));
+function addTree(list,x,z,size) {
+  const h=size*6.8;
+  const bark=Math.random()>.5?0x1a2024:0x11181c;
+  list.push(paint(new THREE.CylinderGeometry(.024,.21*size,h,6,1,true)
+    .translate(x,GROUND_Y+h/2,z),bark));
+  for(let j=0;j<9;j++) {
+    const angle=(j%2?1:-1)*(.64+Math.random()*.8);
+    const len=(1.8-j*.13)*size;
+    const y=GROUND_Y+h*(.31+j*.072);
+    const branch=new THREE.CylinderGeometry(.007,.064,len,4,1,true)
+      .translate(0,len/2,0).rotateX(angle).translate(x,y,z);
+    list.push(paint(branch,bark));
+    if(j%2) list.push(paint(new THREE.CylinderGeometry(.002,.03,len*.58,4,1,true)
+      .translate(0,len*.29,0).rotateX(angle*.36)
+      .translate(x,y+len*.48*Math.cos(angle),z+len*.48*Math.sin(angle)),bark));
+  }
 }
 
 function buildForest(ctx) {
   const g = new THREE.Group();
   const half = SEG_LEN / 2;
 
+  horizon(g);
   // a dark forest floor (the same gravel picture, tinted dark green)
   g.add(new THREE.Mesh(
     groundPlane(60),
@@ -168,12 +176,11 @@ function buildForest(ctx) {
 
     // trees on both sides: more of them close to the track, fewer far away
   SIDES.forEach((s) => {
-    for (let i = 0; i < 85; i++) {
-      const dx = TREE_MIN_X + Math.pow(Math.random(), 1.5) * 24; // distance from the centre line
+    for (let i = 0; i < 53; i++) {
+      const dx = TREE_MIN_X + Math.random() * 11; // distance from the centre line
       const z = -half + Math.random() * SEG_LEN;
       const size = 0.8 + Math.random() * 0.9;
-      const add = Math.random() < 0.7 ? addPine : addLeafTree;
-      add(solid, s * dx, z, size, dx);
+      addTree(solid, s * dx, z, size);
     }
   });
   g.add(mergeSolid(ctx, solid));
@@ -191,6 +198,12 @@ function buildBridge(ctx) {
   const solid = [];
   const pools = [];
 
+  horizon(g,false,true);
+  for(const side of SIDES) for(let z=-48;z<48;z+=6){
+    const angle=(z/6)%2 !== 0 ? .96 : -.96;
+    solid.push(paint(new THREE.BoxGeometry(.19,7.28,.23).rotateX(angle)
+      .translate(side*DECK_HALF,1.5,z+3),0x40505c));
+  }
   // the deck: a slab whose top is the ground level, with a gravel bed under the train's own track
   box(solid, DECK_HALF * 2, 0.6, SEG_LEN, 0x1b2127, 0, GROUND_Y - 0.3, 0);
   flat(solid, 3.4, SEG_LEN, 0x161b20, 0, GROUND_Y + 0.01, 0);
@@ -241,6 +254,13 @@ function buildStation(ctx) {
     box(solid, 0.5, 9, SEG_LEN, 0x10161c, s * 11.25, 3.4, 0);                    // the station wall at the back
     box(solid, PLAT_WIDTH, 0.3, SEG_LEN, 0x1d242c, cx, 4.8, 0);                  // the roof over the platform
     for (let z = -half; z < half; z += 12) {
+      // Empty benches and a framed, shuttered service entrance.
+      box(solid,.55,.1,3,0x6f5141,s*7,.51,z+4);
+      box(solid,.09,.55,3,0x735847,s*7.24,.84,z+4);
+      for(const off of [-1,1]) box(solid,.43,.48,.08,0x36444d,s*7,.24,z+4+off);
+      box(solid,.18,2.85,2.7,0x42505a,s*10.86,1.43,z+8);
+      box(solid,.15,2.65,2.45,0x181f26,s*10.74,1.33,z+8);
+      box(solid,.16,.11,.69,0xb43422,s*10.7,3,z+8);
       box(solid, 0.4, 4.65, 0.4, 0x2a3440, s * 9.6, 2.325, z);                   // a column
       box(solid, 0.3, 0.12, 2.2, 0xfff0d0, s * 5.5, 4.59, z + 6);                // a light tube under the roof
     }
@@ -259,7 +279,7 @@ function buildStation(ctx) {
   return g;
 }
 
-export function createOutside({ scene, mergeGeometries, refSpeed = 15 }) {
+export function createOutside({ scene, mergeGeometries, refSpeed = 15, low = false }) {
   const group = new THREE.Group();
   scene.add(group);
   const glowTex = glowTexture();
@@ -270,6 +290,8 @@ export function createOutside({ scene, mergeGeometries, refSpeed = 15 }) {
   const ctx = {
     mergeGeometries,
     glowTex,
+    signal: new THREE.SpriteMaterial({map:glowTex,color:0xff1c09,transparent:true,
+      blending:THREE.AdditiveBlending,depthWrite:false}),
     groundMat: new THREE.MeshBasicMaterial({ map: groundTex, color: 0xb0bcc8 }),
     solidMat: new THREE.MeshBasicMaterial({ vertexColors: true }),
     haloMat: new THREE.SpriteMaterial({
@@ -334,12 +356,14 @@ export function createOutside({ scene, mergeGeometries, refSpeed = 15 }) {
   let locked = null; // the ending freezes the scenery to one scene
   let dist = 0;      // metres the train has travelled
 
+  const rain = makeRain(group,low);
   const api = {
     group,
 
     // trackDt = how much of the train's own clock passed this frame (it is 0 when the train is stopped)
-    update(trackDt) {
+    update(trackDt, elapsed=trackDt) {
       dist += refSpeed * trackDt;
+      rain(api.zone(),dist,elapsed,elapsed>0 ? refSpeed*trackDt/elapsed : 0);
 
       // segment n sits at z = dist - n * SEG_LEN: n = 0 starts under the train, bigger n is further ahead
       const first = Math.floor((dist - SEG_REACH) / SEG_LEN);

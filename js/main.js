@@ -3,10 +3,10 @@ import { lightCarriage, fitCarriage, addHaze } from './carriage.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 import { createOpening } from './opening.js';
-import { createDarkness } from './darkness.js';
+import { createDarkness } from './darkness.js?v=4';
 import { createResources, phoneDef } from './resources.js';
 import { createJourney } from './journey.js';
-import { createOutside } from './outside.js';
+import { createOutside } from './outside.js?v=4';
 import { createEnding } from './ending.js';
 import { createEnding3 } from './ending3.js';
 import { skinHud } from './hud.js';
@@ -174,7 +174,7 @@ const glassMat = new THREE.MeshStandardMaterial({
   emissive: 0x89a9c0,
   color: 0x30363c,
   transparent: true,
-  opacity: 0.36,
+  opacity: 0.24,
   roughness: 1.0,
   metalness: 0.0,
   depthWrite: false,
@@ -1492,7 +1492,7 @@ const outsideLamps = SIDES.map((side) => {
 });
 
 // ---------- The world outside the train (all its code is in js/outside.js) ----------
-const outside = createOutside({ scene, mergeGeometries, refSpeed: TRAIN_SPEED });
+const outside = createOutside({ scene, mergeGeometries, refSpeed: TRAIN_SPEED, low: gfx === 'low' });
 
 // while you wait for help, the Darkness stands in YOUR compartment, in the aisle, in the direction you are facing.
 // It comes closer as the wait goes on (about 11 m at first, 2.2 m at the end).
@@ -5059,7 +5059,7 @@ function animate() {
     gameTime += edt;
     trackDt = (edt * ending.trainSpeed) / TRAIN_SPEED;   // the train slows down, the outside slows with it
     trackT += trackDt;
-    outside.update(trackDt);
+    outside.update(trackDt, edt);
     updateShards(edt);
     updateCabView(trackT, trackDt, gameTime, edt);       // the rear track keeps sliding
     ending.update(edt);
@@ -5080,7 +5080,7 @@ function animate() {
     gameTime += edt;
     trackDt = (edt * ending3.trainSpeed) / TRAIN_SPEED;  // the outside moves at the train's slow speed
     trackT += trackDt;
-    outside.update(trackDt);
+    outside.update(trackDt, edt);
     darkness.update(gameTime);
     ending3.update(edt);
     renderer.render(scene, camera);
@@ -5104,7 +5104,7 @@ function animate() {
   pitch = Math.max(-1.2, Math.min(1.2, pitch));
 
   updateTunnelLights(trackT);
-    outside.update(trackDt);
+    outside.update(trackDt, dt);
     updateShards(dt);
     darkness.setThreat(rescueProgress());   // hidden: the Darkness gets worse while you wait for help
     darkness.update(t);

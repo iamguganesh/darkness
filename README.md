@@ -35,6 +35,7 @@ On phones, turn the screen sideways (landscape).
 - `js/darkness.js`: the Darkness (model, swords, creeping closer at tunnel lights)
 - `js/resources.js`: items (key, hammer, candle, lighter, phones)
 - `js/journey.js`: speed, levers, dead-end countdown, signal
+- `js/wraith.js` and `js/night.js` add the animated skull and ribs, distant scenery and rain.
 - `js/outside.js`: the world outside the train (tunnel, bridge, forest, station)
 - `js/ending.js`: ending 1 (climb out of the rear window)
 - `js/ending2.js`: ending 2 (the emergency call brings help)
@@ -53,7 +54,7 @@ On phones, turn the screen sideways (landscape).
 - Dead-end countdown, with a chance that the slow-down lever snaps
 
 ## The Darkness
-A faceless, legless, floating shadow with two swords. It is scared of light.
+A floating shadow with a horned skull, moving jaw, exposed ribs and two swords. It is scared of light.
 
 **Ways it scares you**
 - Creeps closer each time a tunnel light flashes past
